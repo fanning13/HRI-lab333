@@ -5,14 +5,27 @@ from __future__ import annotations
 import base64
 import queue
 import threading
-import tkinter as tk
+
+try:
+    import tkinter as tk
+except ModuleNotFoundError:
+    tk = None
 
 import cv2
 import numpy as np
 
 from reachy_lego.block_library import BlockAction
 from reachy_lego.frames import fit_frame
-from reachy_lego.runner import AppState, RunUpdate, analyze_frame, perform_sequence, scan_allowed
+from reachy_lego.game import Session
+from reachy_lego.runner import (
+    AppState,
+    RunUpdate,
+    run_demo,
+    run_finale,
+    run_frame,
+    run_intro,
+    scan_allowed,
+)
 
 
 BG = "#f6f4f0"
@@ -64,15 +77,18 @@ def bgr_photo(master, bgr):
     raise RuntimeError(f"Could not prepare the preview image: {last_error}")
 
 
-class LegoApp(tk.Tk):
+class LegoApp(tk.Tk if tk is not None else object):
     """Ready, scan, sequence, run, celebrate, or error."""
 
     def __init__(self, source, motion, dry_run: bool, camera_ready: bool, startup_message: str = ""):
         super().__init__()
-        self.title("Reachy LEGO")
+        self.title("Disco Moo")
         self.configure(bg=BG)
         self.source = source
         self.motion = motion
+        self.session = Session()
+        self._marks: tuple[str, ...] = ()
+        self._hide_names = False
         self.dry_run = dry_run
         self.camera_ready = camera_ready
         self.state = AppState.ERROR if startup_message and not camera_ready else AppState.READY
@@ -91,12 +107,13 @@ class LegoApp(tk.Tk):
         self.after(40, self._poll)
         self.after(90, self._preview_tick)
         self.protocol("WM_DELETE_WINDOW", self._close)
+        self.bind("<Key>", self._on_key)
 
     def _build(self, startup_message: str) -> None:
         header = tk.Frame(self, bg=BG)
         header.pack(fill="x", padx=16, pady=(14, 4))
         tk.Label(
-            header, text="Reachy LEGO", bg=BG, fg=INK, font=("Helvetica", 22, "bold"),
+            header, text="Disco Moo", bg=BG, fg=INK, font=("Helvetica", 22, "bold"),
         ).pack(side="left")
         self.mode_label = tk.Label(header, bg=BG, fg=MUTED, font=("Helvetica", 13))
         self.mode_label.pack(side="right")
@@ -104,7 +121,7 @@ class LegoApp(tk.Tk):
         self.status_label = tk.Label(self, bg=BG, fg=INK, font=("Helvetica", 13, "bold"), anchor="w")
         self.status_label.pack(fill="x", padx=16)
 
-        self.message_var = tk.StringVar(value=startup_message or "Press Scan to read the stack. Detection runs once per press.")
+        self.message_var = tk.StringVar(value=startup_message or self.session.screen())
         self.message_label = tk.Label(
             self, textvariable=self.message_var, bg=BG, fg=INK,
             font=("Helvetica", 14), anchor="w", justify="left", wraplength=720,
@@ -170,16 +187,19 @@ class LegoApp(tk.Tk):
     def _apply_chrome(self) -> None:
         color = STATE_COLOR[self.state]
         self.status_label.configure(text=self.state.value, fg=color)
-        mode = "Dry run — Reachy will not move" if self.dry_run else "Connected to Reachy"
         if not self.camera_ready:
             mode = "Camera unavailable"
+        elif self.dry_run:
+            mode = "Dry run · " + self.session.summary()
+        else:
+            mode = self.session.summary()
         self.mode_label.configure(text=mode)
         allowed = scan_allowed(self.state, self.camera_ready) and not self._worker_running
         self.scan_button.configure(state="normal" if allowed else "disabled")
 
     def _set_message(self, text: str, state: AppState | None = None) -> None:
         self.message_var.set(text)
-        if text == "Dance complete!":
+        if "complete!" in text or text.startswith("You did it"):
             self.message_label.configure(font=("Helvetica", 22, "bold"), fg=STATE_COLOR[AppState.CELEBRATING])
         elif state == AppState.ERROR:
             self.message_label.configure(font=("Helvetica", 14), fg=STATE_COLOR[AppState.ERROR])
@@ -194,14 +214,25 @@ class LegoApp(tk.Tk):
         self.image_label.configure(image=self._photo, text="")
         self.image_label.image = self._photo
 
-    def _write_program(self, steps: tuple[BlockAction, ...] | list[BlockAction], current: int | None = None) -> None:
+    def _write_program(
+        self,
+        steps: tuple[BlockAction, ...] | list[BlockAction],
+        current: int | None = None,
+        marks: tuple[str, ...] = (),
+        hide_names: bool = False,
+    ) -> None:
         self.program.configure(state="normal")
         self.program.delete("1.0", "end")
         if not steps:
             self.program.insert("end", "The scanned sequence will appear here.")
         for index, step in enumerate(steps):
             start = self.program.index("end-1c")
-            self.program.insert("end", f"{index + 1}. {step.label}\n    {step.syntax}\n\n")
+            if hide_names:
+                self.program.insert("end", f"Step {index + 1}\n\n")
+            else:
+                mark = _mark_word(marks, index)
+                suffix = f"    {mark}" if mark else ""
+                self.program.insert("end", f"{index + 1}. {step.label}{suffix}\n    {step.syntax}\n\n")
             if current == index:
                 self.program.tag_add("current", start, self.program.index("end-1c"))
         self.program.configure(state="disabled")
@@ -254,18 +285,45 @@ class LegoApp(tk.Tk):
                 )
                 return
             self._queue.put(FrozenFrame(fit_frame(frame)))
-            analysis = analyze_frame(frame)
             self._animation_done.wait(timeout=4)
             if self._closed:
                 return
-            if not analysis.ok:
-                self._queue.put(RunUpdate(AppState.ERROR, analysis.message, annotated=analysis.annotated))
-                return
-            perform_sequence(analysis, self.motion, on_update=self._queue.put)
+            run_frame(frame, self.motion, on_update=self._queue.put, session=self.session)
         except Exception as exc:
             self._queue.put(RunUpdate(AppState.ERROR, f"Scan failed: {exc}"))
         finally:
             self._queue.put(WorkerFinished())
+
+    def _on_key(self, event) -> None:
+        symbols = {"bracketright": "]", "bracketleft": "[", "space": " ", "Escape": ""}
+        if event.keysym == "Escape" or event.char in ("q", "Q"):
+            self._close()
+            return
+        key = symbols.get(event.keysym, event.char or "")
+        dispatch_key(self, key)
+
+    def _say(self, text: str) -> None:
+        self._set_message(text)
+
+    def _clear_program(self) -> None:
+        self._marks = ()
+        self._hide_names = False
+        self._write_program(())
+
+    def _launch(self, work) -> None:
+        self._worker_running = True
+        self._animation_done = threading.Event()
+        self._apply_chrome()
+
+        def runner() -> None:
+            try:
+                work(self._queue.put)
+            except Exception as exc:
+                self._queue.put(RunUpdate(AppState.ERROR, str(exc)))
+            finally:
+                self._queue.put(WorkerFinished())
+
+        threading.Thread(target=runner, name="disco-moo", daemon=True).start()
 
     def _animate(self, frame, step: int, steps: int) -> None:
         if self._closed:
@@ -284,8 +342,12 @@ class LegoApp(tk.Tk):
         self._set_state(update.state)
         if update.annotated is not None and update.state != AppState.SCANNING:
             self._show_bgr(update.annotated)
-        self._write_program(update.steps, update.current_index)
-        if update.state == AppState.RUNNING and update.current_index is not None:
+        self._marks = update.marks
+        self._hide_names = update.hide_names
+        self._write_program(update.steps, update.current_index, update.marks, update.hide_names)
+        if update.hide_names and update.current_index is not None:
+            self._set_message(f"Step {update.current_index + 1}")
+        elif update.state == AppState.RUNNING and update.current_index is not None and not update.hide_names:
             step = update.steps[update.current_index]
             self._set_message(f"Running: {step.label}    {step.syntax}")
         elif update.message:
@@ -311,7 +373,12 @@ class LegoApp(tk.Tk):
 
 
 def needs_drawn_window() -> bool:
-    """Apple's Tk 8.5 paints native buttons and leaves every other widget blank."""
+    """Use the OpenCV window when Tk is missing or too old to paint the layout.
+
+    Apple's Tk 8.5 paints native buttons and leaves every other widget blank.
+    """
+    if tk is None:
+        return True
     return tk.TkVersion < 8.6
 
 
@@ -329,6 +396,8 @@ def compose_view(
     current: int | None,
     recorded: str,
     scan_enabled: bool,
+    marks: tuple[str, ...] = (),
+    hide_names: bool = False,
 ) -> tuple[np.ndarray, tuple[int, int, int, int]]:
     """Draw the scanner as pixels.
 
@@ -336,7 +405,7 @@ def compose_view(
     live window is an image: title, status, camera, sequence, and button.
     """
     header_h = 76
-    message_h = 58
+    message_h = 82
     preview_h = PREVIEW_H
     sequence_h = 210
     button_h = 78
@@ -352,12 +421,12 @@ def compose_view(
         AppState.ERROR: (28, 28, 155),
     }[state]
     image[:header_h] = state_bgr
-    _text(image, "Reachy LEGO", (24, 48), 1.15, (255, 255, 255), 2)
+    _text(image, "Disco Moo", (24, 48), 1.15, (255, 255, 255), 2)
     _text(image, state.value, (VIEW_W - 24 - 18 * len(state.value), 36), 0.8, (255, 255, 255), 2)
     _text(image, mode, (VIEW_W - 24 - 11 * len(mode), 62), 0.5, (255, 255, 255), 1)
 
-    shown = message or "Hold the stack in front of Reachy, then press Scan."
-    for index, line in enumerate(_wrap(shown, 78)[:2]):
+    shown = message or "Stack the blocks, then press Scan."
+    for index, line in enumerate(_wrap(shown, 78)[:3]):
         color = (28, 28, 155) if state == AppState.ERROR else (28, 28, 28)
         _text(image, line, (24, header_h + 28 + index * 24), 0.62, color, 1)
 
@@ -389,7 +458,14 @@ def compose_view(
         if current == index:
             image[y - 16:y + 6, 16:VIEW_W - 16] = (176, 223, 243)
         mark = ">" if current == index else " "
-        _text(image, f"{mark} {index + 1}. {step.label}    {step.syntax}", (24, y), 0.55, (28, 28, 28), 1)
+        if hide_names:
+            line = f"{mark} Step {index + 1}"
+        else:
+            note = _mark_word(marks, index)
+            line = f"{mark} {index + 1}. {step.label}    {step.syntax}"
+            if note:
+                line += f"    {note}"
+        _text(image, line, (24, y), 0.55, (28, 28, 28), 1)
     if recorded:
         _text(image, _wrap(recorded, 90)[0], (24, seq_top + sequence_h - 16), 0.48, (79, 88, 92), 1)
 
@@ -436,16 +512,71 @@ def _wrap(text: str, width: int) -> list[str]:
     return lines
 
 
+def _mark_word(marks: tuple[str, ...] | list[str], index: int) -> str:
+    if index >= len(marks):
+        return ""
+    return {"match": "ok", "wrong": "different", "extra": "extra"}.get(marks[index], "")
+
+
+def dispatch_key(window, key: str) -> None:
+    """Facilitator keys shared by both windows. Scan stays the S key."""
+    if window._worker_running or not key:
+        return
+    action = window.session.press(key)
+    if action == "scan":
+        window._on_scan()
+        return
+    if action == "refresh":
+        window._clear_program()
+        window._say(window.session.screen())
+        return
+    if action == "demo":
+        reason = window.session.begin_demo()
+        if reason:
+            window._say(reason)
+            return
+        steps = window.session.part.actions
+        window.session.record_show("demo", window.session.part.screen)
+        window._launch(lambda on_update: run_demo(window.motion, steps, on_update))
+        return
+    if action == "partial":
+        start = window.session.last_wrong
+        if start is None:
+            window._say("Scan first, then Moo can replay the stuck part.")
+            return
+        reason = window.session.begin_demo()
+        if reason:
+            window._say(reason)
+            return
+        target = window.session.part.target or ()
+        if start >= len(target):
+            start = 0
+        steps = window.session.part.actions
+        window.session.record_show("demo", f"from step {start + 1}")
+        window._launch(lambda on_update: run_demo(window.motion, steps, on_update, start))
+        return
+    if action == "intro":
+        window.session.record_show("intro", "opening")
+        window._launch(lambda on_update: run_intro(window.motion, on_update))
+        return
+    if action == "finale":
+        window.session.record_show("final", "facilitator")
+        window._launch(lambda on_update: run_finale(window.motion, on_update))
+
+
 class DrawnWindow:
     """Camera, status, sequence, and Scan control drawn into one picture."""
 
     def __init__(self, source, motion, dry_run: bool, camera_ready: bool, startup_message: str = ""):
         self.source = source
         self.motion = motion
+        self.session = Session()
+        self._marks: tuple[str, ...] = ()
+        self._hide_names = False
         self.dry_run = dry_run
         self.camera_ready = camera_ready
         self.state = AppState.ERROR if startup_message and not camera_ready else AppState.READY
-        self._message = startup_message or "Hold the stack in front of Reachy, then press Scan."
+        self._message = startup_message or self.session.screen()
         self._steps: tuple[BlockAction, ...] = ()
         self._current: int | None = None
         self._recorded = "Dry run records action keys here." if dry_run else ""
@@ -464,8 +595,31 @@ class DrawnWindow:
         if not self.camera_ready:
             return "Camera unavailable"
         if self.dry_run:
-            return "Dry run. Reachy will not move"
-        return "Connected to Reachy"
+            return "Dry run · " + self.session.summary()
+        return self.session.summary()
+
+    def _say(self, text: str) -> None:
+        self._message = text
+
+    def _clear_program(self) -> None:
+        self._marks = ()
+        self._hide_names = False
+        self._steps = ()
+        self._current = None
+
+    def _launch(self, work) -> None:
+        self._worker_running = True
+        self._animation_done = threading.Event()
+
+        def runner() -> None:
+            try:
+                work(self._queue.put)
+            except Exception as exc:
+                self._queue.put(RunUpdate(AppState.ERROR, str(exc)))
+            finally:
+                self._queue.put(WorkerFinished())
+
+        threading.Thread(target=runner, name="disco-moo", daemon=True).start()
 
     def _on_mouse(self, event, x, y, _flags, _param) -> None:
         if event != cv2.EVENT_LBUTTONDOWN:
@@ -500,14 +654,10 @@ class DrawnWindow:
                 )
                 return
             self._queue.put(FrozenFrame(fit_frame(frame, PREVIEW_W, PREVIEW_H - 16)))
-            analysis = analyze_frame(frame)
             self._animation_done.wait(timeout=4)
             if self._closed:
                 return
-            if not analysis.ok:
-                self._queue.put(RunUpdate(AppState.ERROR, analysis.message, annotated=analysis.annotated))
-                return
-            perform_sequence(analysis, self.motion, on_update=self._queue.put)
+            run_frame(frame, self.motion, on_update=self._queue.put, session=self.session)
         except Exception as exc:
             self._queue.put(RunUpdate(AppState.ERROR, f"Scan failed: {exc}"))
         finally:
@@ -525,7 +675,11 @@ class DrawnWindow:
             self._still = None
         self._steps = tuple(update.steps)
         self._current = update.current_index
-        if update.state == AppState.RUNNING and update.current_index is not None:
+        self._marks = update.marks
+        self._hide_names = update.hide_names
+        if update.hide_names and update.current_index is not None:
+            self._message = f"Step {update.current_index + 1}"
+        elif update.state == AppState.RUNNING and update.current_index is not None and not update.hide_names:
             step = update.steps[update.current_index]
             self._message = f"Running: {step.label}    {step.syntax}"
         elif update.message:
@@ -573,10 +727,10 @@ class DrawnWindow:
         return self.source.latest()
 
     def run(self) -> None:
-        title = "Reachy LEGO"
+        title = "Disco Moo"
         cv2.namedWindow(title, cv2.WINDOW_AUTOSIZE)
         cv2.setMouseCallback(title, self._on_mouse)
-        print("Reachy LEGO window is open. Press Scan, or the S key. Esc closes it.", flush=True)
+        print("Disco Moo is open. S scans. 1 or 2 picks the version. ] next part. R replays. Esc closes.", flush=True)
         seen = False
         try:
             while not self._closed:
@@ -596,13 +750,15 @@ class DrawnWindow:
                     self._current,
                     self._recorded,
                     scan_allowed(self.state, self.camera_ready) and not self._worker_running,
+                    self._marks,
+                    self._hide_names,
                 )
                 cv2.imshow(title, image)
                 key = cv2.waitKey(30)
                 if key != -1 and (key & 0xFF) in (27, ord("q")):
                     break
-                if key != -1 and (key & 0xFF) in (ord("s"), ord("S")):
-                    self._on_scan()
+                if key != -1 and (key & 0xFF) not in (255,):
+                    dispatch_key(self, chr(key & 0xFF))
                 try:
                     visible = cv2.getWindowProperty(title, cv2.WND_PROP_VISIBLE)
                 except cv2.error:

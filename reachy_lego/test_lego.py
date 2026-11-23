@@ -16,6 +16,7 @@ from unittest.mock import patch
 import cv2
 import numpy as np
 
+from reachy_lego.game import Session
 from reachy_lego.block_library import (
     ARUCO_DICTIONARY,
     BLOCK_ACTIONS,
@@ -36,11 +37,16 @@ REPO = PACKAGE.parent
 EXPECTED = (
     (10, "Look left", "head.turn_left()", "look_left"),
     (11, "Look right", "head.turn_right()", "look_right"),
-    (12, "Nod yes", "head.nod()", "nod"),
+    (12, "Nod", "head.nod()", "nod"),
     (13, "Shake head", "head.shake_no()", "shake_head"),
     (14, "Wiggle antennas", "antennas.wiggle_both()", "wiggle_antennas"),
-    (15, "Twist body left", "body.turn_left()", "body_twist_left"),
-    (16, "Twist body right", "body.turn_right()", "body_twist_right"),
+    (15, "Twist left", "body.turn_left()", "body_twist_left"),
+    (16, "Twist right", "body.turn_right()", "body_twist_right"),
+    (17, "Look up", "head.look_up()", "look_up"),
+    (18, "Look down", "head.look_down()", "look_down"),
+    (19, "Tilt left", "head.tilt_left()", "tilt_left"),
+    (20, "Tilt right", "head.tilt_right()", "tilt_right"),
+    (21, "Bounce", "head.bounce()", "bounce"),
 )
 
 
@@ -65,7 +71,7 @@ def _stack(marker_ids: list[int], side: int = 200, gap: int = 90) -> np.ndarray:
 
 
 class RegistryTests(unittest.TestCase):
-    def test_registry_matches_the_seven_actions(self):
+    def test_registry_matches_the_twelve_actions(self):
         self.assertEqual(ARUCO_DICTIONARY, "DICT_6X6_250")
         found = tuple((item.marker_id, item.label, item.syntax, item.action_key) for item in BLOCK_ACTIONS)
         self.assertEqual(found, EXPECTED)
@@ -126,7 +132,7 @@ class SequenceTests(unittest.TestCase):
         resolved = resolve_hits([_hit(10, 0), _hit(10, 40), _hit(12, 80)])
         self.assertTrue(resolved.ok)
         self.assertEqual([step.action_key for step in resolved.steps], ["look_left", "look_left", "nod"])
-        self.assertEqual(natural_language(resolved.steps), "1. Look left\n2. Look left\n3. Nod yes")
+        self.assertEqual(natural_language(resolved.steps), "1. Look left\n2. Look left\n3. Nod")
         self.assertEqual(code_listing(resolved.steps), "head.turn_left()\nhead.turn_left()\nhead.nod()")
 
     def test_listing_comes_from_the_registry_and_is_not_evaluated(self):
@@ -201,10 +207,10 @@ class SequenceTests(unittest.TestCase):
 
         result = run_frame(cv2.cvtColor(_stack([11, 15]), cv2.COLOR_GRAY2BGR), motion, on_update)
         self.assertEqual(result.state, AppState.READY)
-        self.assertEqual(result.message, "Dance complete!")
+        self.assertEqual(result.message, "Moo danced that stack.")
         self.assertEqual(motion.performed, ["look_right", "body_twist_left"])
         self.assertTrue(all("(" not in key for key in motion.performed))
-        self.assertEqual(motion.celebrations, 1)
+        self.assertEqual(motion.celebrations, 0)
         self.assertEqual(code_listing(result.steps), "head.turn_right()\nbody.turn_left()")
         self.assertEqual(seen[0][0], AppState.SCANNING)
         self.assertLess(
@@ -213,9 +219,8 @@ class SequenceTests(unittest.TestCase):
         )
         showing = next(item for item in seen if item[0] == AppState.SHOWING_SEQUENCE)
         self.assertEqual(showing[1], 0)
-        celebrating = next(item for item in seen if item[0] == AppState.CELEBRATING)
-        self.assertEqual(celebrating[2], 0)
-        self.assertEqual(seen[-1], (AppState.READY, 2, 1))
+        self.assertEqual(seen[-1][0], AppState.READY)
+        self.assertEqual(seen[-1][1], 2)
 
     def test_movement_error_stops_before_celebration(self):
         steps = (BY_ID[10], BY_ID[12], BY_ID[13])
@@ -295,6 +300,7 @@ class MotionCommandTests(unittest.TestCase):
                     self.assertLessEqual(abs(antenna), ANTENNA_CAP_RAD + 1e-9)
                 self.assertLessEqual(abs(call["yaw"]), HEAD_YAW_DEG + 0.2)
                 self.assertLessEqual(abs(call["pitch"]), HEAD_YAW_DEG + 0.2)
+                self.assertLessEqual(abs(call["roll"]), 10.2)
 
         left = run("look_left")
         assert_bounded(left)
@@ -308,8 +314,32 @@ class MotionCommandTests(unittest.TestCase):
 
         nod = run("nod")
         assert_bounded(nod)
-        self.assertGreater(nod[0]["pitch"], 5)
+        self.assertEqual(sum(call["pitch"] > 5 for call in nod), 1)
         self.assertAlmostEqual(nod[-1]["pitch"], 0, delta=0.2)
+
+        look_up = run("look_up")
+        assert_bounded(look_up)
+        self.assertLess(look_up[0]["pitch"], -5)
+        self.assertAlmostEqual(look_up[-1]["pitch"], 0, delta=0.2)
+
+        look_down = run("look_down")
+        assert_bounded(look_down)
+        self.assertGreater(look_down[0]["pitch"], 5)
+
+        tilt_left = run("tilt_left")
+        assert_bounded(tilt_left)
+        self.assertGreater(tilt_left[0]["roll"], 5)
+        self.assertAlmostEqual(tilt_left[-1]["roll"], 0, delta=0.2)
+
+        tilt_right = run("tilt_right")
+        assert_bounded(tilt_right)
+        self.assertLess(tilt_right[0]["roll"], -5)
+
+        bounce = run("bounce")
+        assert_bounded(bounce)
+        self.assertLess(bounce[0]["pitch"], -5)
+        self.assertGreater(bounce[1]["pitch"], 5)
+        self.assertAlmostEqual(bounce[-1]["pitch"], 0, delta=0.2)
 
         shake = run("shake_head")
         assert_bounded(shake)
@@ -394,6 +424,8 @@ class ConnectionTests(unittest.TestCase):
             "sequence.py",
             "block_library.py",
             "motion.py",
+            "game.py",
+            "audio.py",
             "__main__.py",
         )
         for name in runtime:
@@ -464,9 +496,9 @@ class GuiTests(unittest.TestCase):
         app.mainloop()
 
         self.assertEqual(app.state, AppState.READY)
-        self.assertEqual(app.snapshot["message"], "Dance complete!")
+        self.assertEqual(app.snapshot["message"], "Moo danced that stack.")
         self.assertEqual(motion.performed, ["look_left", "nod"])
-        self.assertEqual(motion.celebrations, 1)
+        self.assertEqual(motion.celebrations, 0)
         self.assertIn("Look left", app.snapshot["program"])
         self.assertIn("head.turn_left()", app.snapshot["program"])
         self.assertIn("head.nod()", app.snapshot["program"])
@@ -475,8 +507,79 @@ class GuiTests(unittest.TestCase):
         names = [state for state in app.state_log]
         self.assertLess(names.index(AppState.SCANNING), names.index(AppState.SHOWING_SEQUENCE))
         self.assertLess(names.index(AppState.SHOWING_SEQUENCE), names.index(AppState.RUNNING))
-        self.assertLess(names.index(AppState.RUNNING), names.index(AppState.CELEBRATING))
-        self.assertLess(names.index(AppState.CELEBRATING), len(names) - 1 - names[::-1].index(AppState.READY))
+        self.assertEqual(names[-1], AppState.READY)
+
+
+class DiscoMooTests(unittest.TestCase):
+    def _steps(self, *keys: str) -> tuple:
+        return tuple(BY_KEY[key] for key in keys)
+
+    def test_dance1_encouraging_hint_matches_the_script(self):
+        session = Session()
+        session.press("]")
+        plan = session.plan(self._steps("nod", "look_right", "wiggle_antennas"))
+        self.assertEqual(plan.ending, "oops")
+        self.assertFalse(plan.matched)
+        self.assertEqual(plan.marks, ("match", "wrong", "match"))
+        self.assertEqual(
+            plan.message,
+            "So close! Step 2 is different. Moo looked somewhere after nodding. Which way?",
+        )
+
+    def test_dance1_neutral_notice_names_only_the_step(self):
+        session = Session()
+        session.press("]")
+        session.press("h")
+        plan = session.plan(self._steps("nod", "look_right", "wiggle_antennas"))
+        self.assertEqual(plan.message, "Step 2 does not match the dance.")
+
+    def test_dance1_match_rewards_and_dance2_step_four_hint(self):
+        session = Session()
+        session.press("]")
+        match = session.plan(self._steps("nod", "look_left", "wiggle_antennas"))
+        self.assertEqual(match.ending, "reward")
+        self.assertEqual(match.message, "Dance 1 complete!")
+        session.press("]")
+        wrong = session.plan(self._steps("look_up", "body_twist_right", "tilt_left", "nod", "bounce"))
+        self.assertEqual(
+            wrong.message,
+            "Steps 1 to 3 are perfect! Step 4 is different. Did Moo nod or shake its head?",
+        )
+        final = session.plan(self._steps("look_up", "body_twist_right", "tilt_left", "shake_head", "bounce"))
+        self.assertEqual(final.ending, "final")
+
+    def test_emotion_accepts_up_to_four_and_the_second_success_is_final(self):
+        session = Session()
+        session.press("2")
+        session.press("]")
+        session.press("]")
+        self.assertEqual(session.part.key, "emotion")
+        blocked = session.plan(self._steps("nod", "bounce", "look_up", "tilt_left", "shake_head"))
+        self.assertTrue(blocked.blocked)
+        self.assertEqual(blocked.ending, "none")
+        first = session.plan(self._steps("bounce", "wiggle_antennas"))
+        self.assertEqual(first.ending, "reward")
+        self.assertTrue(first.matched)
+        session.record(first, self._steps("bounce", "wiggle_antennas"), True)
+        second = session.plan(self._steps("look_down", "tilt_left"))
+        self.assertEqual(second.ending, "final")
+
+    def test_replay_stops_after_three_shows(self):
+        session = Session()
+        session.press("]")
+        self.assertIsNone(session.begin_demo())
+        self.assertIsNone(session.begin_demo())
+        self.assertIsNone(session.begin_demo())
+        self.assertEqual(session.begin_demo(), "Moo already showed this dance 3 times.")
+
+    def test_memory_target_is_the_four_move_dance(self):
+        session = Session()
+        session.press("2")
+        session.press("]")
+        self.assertEqual(
+            session.part.target,
+            ("look_left", "nod", "body_twist_right", "wiggle_antennas"),
+        )
 
 
 def _load_sdk_pose_helpers():

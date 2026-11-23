@@ -1,4 +1,4 @@
-"""Action-block registry for the Reachy LEGO scanner.
+"""Action-block registry for Disco Moo.
 
 This module is the only source of marker IDs, student-facing labels,
 display syntax, and action keys. Detection, marker sheets, and the
@@ -11,7 +11,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 
-# IDs 10–16 are entries in this dictionary, not a separate code.
+# IDs 10–21 are entries in this dictionary, not a separate code.
 ARUCO_DICTIONARY = "DICT_6X6_250"
 
 
@@ -28,11 +28,16 @@ class BlockAction:
 BLOCK_ACTIONS: tuple[BlockAction, ...] = (
     BlockAction(10, "Look left", "head.turn_left()", "look_left"),
     BlockAction(11, "Look right", "head.turn_right()", "look_right"),
-    BlockAction(12, "Nod yes", "head.nod()", "nod"),
+    BlockAction(12, "Nod", "head.nod()", "nod"),
     BlockAction(13, "Shake head", "head.shake_no()", "shake_head"),
     BlockAction(14, "Wiggle antennas", "antennas.wiggle_both()", "wiggle_antennas"),
-    BlockAction(15, "Twist body left", "body.turn_left()", "body_twist_left"),
-    BlockAction(16, "Twist body right", "body.turn_right()", "body_twist_right"),
+    BlockAction(15, "Twist left", "body.turn_left()", "body_twist_left"),
+    BlockAction(16, "Twist right", "body.turn_right()", "body_twist_right"),
+    BlockAction(17, "Look up", "head.look_up()", "look_up"),
+    BlockAction(18, "Look down", "head.look_down()", "look_down"),
+    BlockAction(19, "Tilt left", "head.tilt_left()", "tilt_left"),
+    BlockAction(20, "Tilt right", "head.tilt_right()", "tilt_right"),
+    BlockAction(21, "Bounce", "head.bounce()", "bounce"),
 )
 
 

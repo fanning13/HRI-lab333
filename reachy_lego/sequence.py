@@ -28,7 +28,7 @@ class ResolvedSequence:
 def unknown_message(marker_ids: list[int]) -> str:
     listed = ", ".join(str(marker_id) for marker_id in marker_ids)
     return (
-        f"A marker in the stack is not one of the seven action blocks (ID {listed}). "
+        f"A marker in the stack is not one of the {len(BY_ID)} Disco Moo blocks (ID {listed}). "
         "Remove it and scan again. Reachy will stay still."
     )
 

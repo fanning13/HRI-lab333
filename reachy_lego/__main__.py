@@ -1,4 +1,4 @@
-"""Reachy LEGO scanner.
+"""Disco Moo scanner.
 
     python -m reachy_lego --check
     python -m reachy_lego --dry-run --image reachy_lego/markers/10_look_left.png
@@ -16,7 +16,7 @@ from reachy_lego.detection import opencv_status
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        description="Scan a stack of ArUco action blocks and play them on Reachy Mini.",
+        description="Disco Moo: scan a stack of ArUco blocks and play them on Reachy Mini.",
     )
     parser.add_argument("--check", action="store_true", help="Print the action registry and exit.")
     parser.add_argument("--dry-run", action="store_true", help="Show the decoded steps without moving Reachy.")
@@ -55,18 +55,7 @@ def main(argv: list[str] | None = None) -> int:
     from reachy_lego.motion import DisabledMotion, RecordingMotion
     from reachy_lego.reachy_adapter import ReachyMotion
 
-    try:
-        import reachy_lego.gui as gui
-    except ModuleNotFoundError as exc:
-        if exc.name == "_tkinter":
-            raise SystemExit(
-                "This window uses Tkinter, but this Python was built without Tk. "
-                "The project .venv (pyenv 3.11.9) has no _tkinter module. "
-                "Use a Python that includes Tk, then run python -m reachy_lego. "
-                "Registry and dry-run logic can still be tested with "
-                "python -m unittest reachy_lego.test_lego."
-            ) from exc
-        raise
+    import reachy_lego.gui as gui
 
     source = None
     mini = None

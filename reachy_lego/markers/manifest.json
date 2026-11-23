@@ -20,7 +20,7 @@
     },
     {
       "marker_id": 12,
-      "label": "Nod yes",
+      "label": "Nod",
       "syntax": "head.nod()",
       "action_key": "nod",
       "file": "12_nod.png"
@@ -41,17 +41,52 @@
     },
     {
       "marker_id": 15,
-      "label": "Twist body left",
+      "label": "Twist left",
       "syntax": "body.turn_left()",
       "action_key": "body_twist_left",
       "file": "15_body_twist_left.png"
     },
     {
       "marker_id": 16,
-      "label": "Twist body right",
+      "label": "Twist right",
       "syntax": "body.turn_right()",
       "action_key": "body_twist_right",
       "file": "16_body_twist_right.png"
+    },
+    {
+      "marker_id": 17,
+      "label": "Look up",
+      "syntax": "head.look_up()",
+      "action_key": "look_up",
+      "file": "17_look_up.png"
+    },
+    {
+      "marker_id": 18,
+      "label": "Look down",
+      "syntax": "head.look_down()",
+      "action_key": "look_down",
+      "file": "18_look_down.png"
+    },
+    {
+      "marker_id": 19,
+      "label": "Tilt left",
+      "syntax": "head.tilt_left()",
+      "action_key": "tilt_left",
+      "file": "19_tilt_left.png"
+    },
+    {
+      "marker_id": 20,
+      "label": "Tilt right",
+      "syntax": "head.tilt_right()",
+      "action_key": "tilt_right",
+      "file": "20_tilt_right.png"
+    },
+    {
+      "marker_id": 21,
+      "label": "Bounce",
+      "syntax": "head.bounce()",
+      "action_key": "bounce",
+      "file": "21_bounce.png"
     }
   ]
 }

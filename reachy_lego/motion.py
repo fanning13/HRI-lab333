@@ -15,7 +15,22 @@ class Motion(Protocol):
         """Run one registry action key."""
 
     def celebrate(self) -> None:
-        """Play the fixed end-of-dance movement. Not a student block."""
+        """Reward dance. Not a student block. Only after a match."""
+
+    def oops(self) -> None:
+        """Short droop after a dance that does not match."""
+
+    def reward(self) -> None:
+        """About eight seconds after a successful dance."""
+
+    def finale(self) -> None:
+        """About fifteen seconds at the end of the session."""
+
+    def intro_dance(self) -> None:
+        """About ten seconds when the group sits down."""
+
+    def intro_voice(self) -> None:
+        """Head and antenna movement under the intro voice clip."""
 
 
 class RecordingMotion:
@@ -26,6 +41,9 @@ class RecordingMotion:
         self.fail_on = fail_on
         self.performed: list[str] = []
         self.celebrations = 0
+        self.oopses = 0
+        self.finales = 0
+        self.intros = 0
 
     def perform(self, action_key: str) -> None:
         if self.fail_on is not None and len(self.performed) == self.fail_on:
@@ -35,9 +53,32 @@ class RecordingMotion:
         self.performed.append(action_key)
 
     def celebrate(self) -> None:
+        self.reward()
+
+    def reward(self) -> None:
         if self.pause_s:
             time.sleep(self.pause_s)
         self.celebrations += 1
+
+    def finale(self) -> None:
+        if self.pause_s:
+            time.sleep(self.pause_s)
+        self.finales += 1
+
+    def oops(self) -> None:
+        if self.pause_s:
+            time.sleep(self.pause_s)
+        self.oopses += 1
+
+    def intro_dance(self) -> None:
+        if self.pause_s:
+            time.sleep(self.pause_s)
+        self.intros += 1
+
+    def intro_voice(self) -> None:
+        if self.pause_s:
+            time.sleep(self.pause_s)
+        self.intros += 1
 
 
 class DisabledMotion:
@@ -47,4 +88,19 @@ class DisabledMotion:
         raise RuntimeError("Reachy is not connected")
 
     def celebrate(self) -> None:
+        raise RuntimeError("Reachy is not connected")
+
+    def reward(self) -> None:
+        raise RuntimeError("Reachy is not connected")
+
+    def finale(self) -> None:
+        raise RuntimeError("Reachy is not connected")
+
+    def oops(self) -> None:
+        raise RuntimeError("Reachy is not connected")
+
+    def intro_dance(self) -> None:
+        raise RuntimeError("Reachy is not connected")
+
+    def intro_voice(self) -> None:
         raise RuntimeError("Reachy is not connected")

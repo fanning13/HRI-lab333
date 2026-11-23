@@ -1,12 +1,16 @@
-"""Scan policy: validate the full sequence, then move, then celebrate."""
+"""Scan policy: validate the full sequence, then move. A reward follows a match."""
 
 from __future__ import annotations
 
 import enum
 from dataclasses import dataclass
 
+import time
+
+from reachy_lego.audio import play_clip
 from reachy_lego.block_library import BlockAction
 from reachy_lego.detection import MarkerHit, detect_markers, highlight_markers
+from reachy_lego.game import Plan, Session
 from reachy_lego.sequence import resolve_hits
 
 
@@ -50,6 +54,8 @@ class RunUpdate:
     annotated: object = None
     performed: tuple[str, ...] = ()
     celebrated: bool = False
+    marks: tuple[str, ...] = ()
+    hide_names: bool = False
 
 
 def analyze_frame(frame) -> Analysis:
@@ -74,16 +80,34 @@ def _emit(on_update, update: RunUpdate) -> RunUpdate:
     return update
 
 
-def perform_sequence(analysis: Analysis, motion, on_update=None) -> RunUpdate:
+def _open_plan(steps: tuple[BlockAction, ...]) -> Plan:
+    """Play the stack and stop. Used when no Disco Moo session is attached."""
+    return Plan("none", "Moo danced that stack.", tuple("" for _ in steps), None, "played", None)
+
+
+def _play_ending(motion, ending: str) -> None:
+    if ending == "oops":
+        motion.oops()
+    elif ending == "reward":
+        play_clip("reward")
+        motion.reward()
+    elif ending == "final":
+        play_clip("final")
+        motion.finale()
+
+
+def perform_sequence(analysis: Analysis, motion, on_update=None, plan: Plan | None = None) -> RunUpdate:
     """Play a sequence that has already been accepted.
 
-    An rejected analysis returns before ``perform`` or ``celebrate``.
-    A movement error stops the rest of the sequence and skips the celebration.
+    A rejected analysis returns before any movement. A movement error
+    stops the rest of the sequence and skips the ending.
     """
-    if not analysis.ok:
+    if plan is None:
+        plan = _open_plan(analysis.steps)
+    if not analysis.ok or plan.blocked:
         return _emit(
             on_update,
-            RunUpdate(AppState.ERROR, analysis.message, annotated=analysis.annotated),
+            RunUpdate(AppState.ERROR, analysis.message or plan.message, annotated=analysis.annotated),
         )
 
     steps = analysis.steps
@@ -128,60 +152,151 @@ def perform_sequence(analysis: Analysis, motion, on_update=None) -> RunUpdate:
             )
         performed.append(step.action_key)
 
-    _emit(
-        on_update,
-        RunUpdate(
-            AppState.CELEBRATING,
-            "Dance complete!",
-            steps,
-            None,
-            analysis.annotated,
-            tuple(performed),
-            False,
-        ),
-    )
-    try:
-        motion.celebrate()
-    except Exception as exc:
+    if plan.ending == "none":
         return _emit(
             on_update,
             RunUpdate(
-                AppState.ERROR,
-                f"The celebration did not finish: {exc}",
+                AppState.READY,
+                plan.message,
                 steps,
                 None,
                 analysis.annotated,
                 tuple(performed),
                 False,
+                plan.marks,
+            ),
+        )
+    _emit(
+        on_update,
+        RunUpdate(
+            AppState.CELEBRATING,
+            plan.message,
+            steps,
+            None,
+            analysis.annotated,
+            tuple(performed),
+            False,
+            plan.marks,
+        ),
+    )
+    try:
+        _play_ending(motion, plan.ending)
+    except Exception as exc:
+        return _emit(
+            on_update,
+            RunUpdate(
+                AppState.ERROR,
+                f"The ending did not finish: {exc}",
+                steps,
+                None,
+                analysis.annotated,
+                tuple(performed),
+                False,
+                plan.marks,
             ),
         )
     return _emit(
         on_update,
         RunUpdate(
             AppState.READY,
-            "Dance complete!",
+            plan.message,
             steps,
             None,
             analysis.annotated,
             tuple(performed),
-            True,
+            plan.ending in {"reward", "final"},
+            plan.marks,
         ),
     )
 
 
-def run_frame(frame, motion, on_update=None) -> RunUpdate:
+def run_frame(frame, motion, on_update=None, session: Session | None = None) -> RunUpdate:
     """Analyze one frame and move only when every marker is a known action."""
     _emit(on_update, RunUpdate(AppState.SCANNING, "Scanning the stack."))
     try:
         analysis = analyze_frame(frame)
     except Exception as exc:
+        if session is not None:
+            session.record_failure(str(exc))
         return _emit(
             on_update,
             RunUpdate(AppState.ERROR, f"Could not read the markers: {exc}"),
         )
     if not analysis.ok:
+        if session is not None:
+            session.record_failure(analysis.message)
         return _emit(
             on_update,
             RunUpdate(AppState.ERROR, analysis.message, annotated=analysis.annotated),
         )
-    return perform_sequence(analysis, motion, on_update)
+    plan = session.plan(analysis.steps) if session is not None else _open_plan(analysis.steps)
+    if plan.blocked:
+        if session is not None:
+            session.record(plan, analysis.steps, False)
+        return _emit(
+            on_update,
+            RunUpdate(AppState.ERROR, plan.message, analysis.steps, None, analysis.annotated, (), False, plan.marks),
+        )
+    result = perform_sequence(analysis, motion, on_update, plan)
+    if session is not None:
+        session.record(plan, analysis.steps, result.state == AppState.READY)
+    return result
+
+
+def _step_line(count: int) -> str:
+    return " ... ".join(f"Step {index}" for index in range(1, count + 1))
+
+
+def run_demo(motion, steps: tuple[BlockAction, ...], on_update=None, start_index: int = 0) -> RunUpdate:
+    """Play the target slowly. The screen shows step numbers, not move names."""
+    if not steps:
+        return _emit(on_update, RunUpdate(AppState.READY, "This part has no dance to copy."))
+    message = _step_line(len(steps))
+    _emit(
+        on_update,
+        RunUpdate(AppState.SHOWING_SEQUENCE, message, steps, None, None, (), False, (), True),
+    )
+    for index, step in enumerate(steps):
+        if index < start_index:
+            continue
+        _emit(
+            on_update,
+            RunUpdate(AppState.RUNNING, message, steps, index, None, (), False, (), True),
+        )
+        try:
+            motion.perform(step.action_key)
+        except Exception as exc:
+            return _emit(
+                on_update,
+                RunUpdate(AppState.ERROR, f"The demo stopped: {exc}", steps, index, None, (), False, (), True),
+            )
+        time.sleep(1.0)
+    return _emit(
+        on_update,
+        RunUpdate(AppState.READY, message, steps, None, None, (), False, (), True),
+    )
+
+
+def run_intro(motion, on_update=None) -> RunUpdate:
+    """Opening dance, then the intro movement under the voice clip."""
+    _emit(on_update, RunUpdate(AppState.CELEBRATING, "Moo is dancing."))
+    try:
+        play_clip("opening")
+        motion.intro_dance()
+        play_clip("intro")
+        _emit(on_update, RunUpdate(AppState.RUNNING, "Hi, I'm Moo. Can you be my programmers today?"))
+        motion.intro_voice()
+    except Exception as exc:
+        return _emit(on_update, RunUpdate(AppState.ERROR, f"The intro stopped: {exc}"))
+    return _emit(on_update, RunUpdate(AppState.READY, "Disco Moo. Stack the blocks, then press Scan."))
+
+
+def run_finale(motion, on_update=None) -> RunUpdate:
+    """The long ending dance, including when time runs out."""
+    _emit(on_update, RunUpdate(AppState.CELEBRATING, "You did it! Give it up for Moo."))
+    try:
+        play_clip("final")
+        motion.finale()
+    except Exception as exc:
+        return _emit(on_update, RunUpdate(AppState.ERROR, f"The final dance stopped: {exc}"))
+    return _emit(on_update, RunUpdate(AppState.READY, "You did it! Give it up for Moo."))
