@@ -57,12 +57,15 @@ Facilitator keys, once the window is focused:
 | Key | What it does |
 | --- | --- |
 | S | Scan the stack |
-| 1 | Version 1, memory only: Intro, Dance 1, Dance 2 |
-| 2 | Version 2, memory plus emotion: Intro, Memory, Emotion |
-| ] or N | Next part |
-| [ or B | Previous part |
+| 0 | Task 0, freestyle. Any order. The top block plays first. |
+| 1 | Task 1, reverse programming. Watch the five-move dance, then rebuild it. |
+| 2 | Task 2, programming. Build the program shown on screen. |
+| ] or N | Next task |
+| [ or B | Previous task |
 | R | Replay the target dance slowly, step numbers only, up to 3 times |
-| P | Replay from the first wrong step |
+| V | Play or pause the selected move preview. The clip stays muted. |
+| , or . | Previous or next move preview |
+| D | Show or hide the official move ID and marker numbers |
 | H | Switch encouraging hints and neutral notices |
 | I | Opening dance, then the intro movement |
 | F | Final reward dance |
@@ -70,7 +73,7 @@ Facilitator keys, once the window is focused:
 1. Stack the printed markers so Reachy’s camera can see every square. A covered marker is not read.
 2. Press **Scan**, or the **S** key. Holding a marker in view does not start a scan.
 3. The window says **SCANNING**, then lists the actions from top to bottom and Reachy plays them.
-4. If the stack matches the dance, Reachy does the reward dance and the window says the dance is complete. A mismatch droops the antennas and shows the hint. On the intro page, Reachy just plays the stack.
+4. Click **Task 0**, **Task 1**, or **Task 2** (or press 0, 1, or 2). Each task plays one minute of its song on Reachy’s speaker. Task 0 is freestyle. Tasks 1 and 2 compare the stack with the five-move target, say whether the order is right, and leave Scan ready so the group can try again. A mismatch droops the antennas and marks the step.
 5. Press **Esc** or **Q**, or close the window, to quit. **Ctrl+C** in the terminal also stops it.
 
 Only one computer should connect at a time.
@@ -84,36 +87,32 @@ These lines are normal and do not mean the scan failed:
 
 Dictionary `DICT_6X6_250`.
 
-| ID | Label | On screen | Action key |
+| IDs | Label | On screen | Move ID |
 | ---: | --- | --- | --- |
-| 10 | Look left | `head.turn_left()` | `look_left` |
-| 11 | Look right | `head.turn_right()` | `look_right` |
-| 12 | Nod | `head.nod()` | `nod` |
-| 13 | Shake head | `head.shake_no()` | `shake_head` |
-| 14 | Wiggle antennas | `antennas.wiggle_both()` | `wiggle_antennas` |
-| 15 | Twist left | `body.turn_left()` | `body_twist_left` |
-| 16 | Twist right | `body.turn_right()` | `body_twist_right` |
-| 17 | Look up | `head.look_up()` | `look_up` |
-| 18 | Look down | `head.look_down()` | `look_down` |
-| 19 | Tilt left | `head.tilt_left()` | `tilt_left` |
-| 20 | Tilt right | `head.tilt_right()` | `tilt_right` |
-| 21 | Bounce | `head.bounce()` | `bounce` |
+| 10, 11 | Ear to shoulder | `head.move(roll=15)` | `head_tilt_roll` |
+| 12, 13 | Grid snap | `head.move(pitch=20, yaw=20)` | `grid_snap` |
+| 14, 15 | Rectangle | `head.move(roll=-6.9, y=0.035, z=0.015)` | `jackson_square` |
+| 16, 17 | Pendulum | `head.move(roll=-25)` | `pendulum_swing` |
+| 18, 19 | Peekaboo | `head.move(pitch=20, y=0.015, z=-0.020)` | `side_peekaboo` |
 
-Dance 1 is Nod, Look left, Wiggle antennas. Dance 2 is Look up, Twist right, Tilt left, Shake head, Bounce. The version 2 memory dance is Look left, Nod, Twist right, Wiggle antennas. Emotion mode accepts any stack of up to 4 blocks.
+Each pair is the same official dance, so either marker plays that move. The on-screen line is the first line of a sample taken from the recording. The window also shows the antennas and body values from that same sample. Press **D** for the official move ID. Nothing on screen is run as code.
 
-Optional music and voice clips go in `reachy_lego/audio/` as `opening`, `intro`, `reward`, and `final`, each `.wav`, `.m4a`, or `.mp3`. A missing clip is skipped. Session rows are appended to `reachy_lego/logs/disco_moo.csv`. A scan that cannot be read is logged as `scan_fail`. A stack that runs and does not match is logged as `mismatch`.
+Task 1 and Task 2 ask for Ear to shoulder, Grid snap, Rectangle, Pendulum, then Peekaboo.
+
+Task music is read from `reachy_lego/music` and is not modified. Each task plays the first minute on the Reachy Mini speaker: Task 0 is Stayin' Alive, Task 1 is I'm Every Woman, and Task 2 is Funkytown. The player shows the title, the waveform, and how far the minute has gone. A missing file is named on screen and the moves still run. Move previews stream from `tfrere/reachy-mini-move-previews` and are not stored here, because that dataset does not publish a reuse license.
+
+Session rows are appended to `reachy_lego/logs/disco_moo.csv`. A scan that cannot be read is logged as `scan_fail`. A stack that runs and does not match is logged as `mismatch`.
 
 Two blocks may use the same ID. Each visible copy is kept, ordered from top to bottom. An empty view or an unknown marker does not move the robot.
 
 ## Print the markers
 
-Sheets are already in `reachy_lego/markers/` (`10_look_left.png` through `21_bounce.png`). Print at 100% scale. Do not crop the black border or the white margin, and do not stretch the square. Tape each sheet flat on the side that faces the camera. The twelve dances use one of each move. A second printed copy of a block is how a repeated move gets into a stack.
+Sheets are already in `reachy_lego/markers/` (`10_head_tilt_roll.png` through `19_side_peekaboo.png`). Each card is 7 cm wide and 3.5 cm tall. The marker is on the left and the name is left-aligned on the right. Print at actual size, 100% scale, 300 DPI. Do not fit the page, crop the black border, or crop the white margin, and do not stretch the square. Tape each card flat on the side that faces the camera. Each dance has two marker IDs. A second printed copy of a block is how a repeated move gets into a stack.
 
-Regenerate them from the repository root if you need a different size:
+Regenerate them from the repository root:
 
 ```bash
 python tools/generate_markers.py
-python tools/generate_markers.py --side 800
 ```
 
 ## Without the robot
@@ -121,7 +120,7 @@ python tools/generate_markers.py --side 800
 ```bash
 python -m reachy_lego --check
 python -m unittest reachy_lego.test_lego
-python -m reachy_lego --dry-run --image reachy_lego/markers/10_look_left.png
+python -m reachy_lego --dry-run --image reachy_lego/markers/12_grid_snap.png
 ```
 
 `--check` prints the registry and exits. `--dry-run` does not connect and does not move Reachy. Add `--image` or `--webcam` so Scan has a picture. `--webcam` is this computer’s camera, not Reachy’s.

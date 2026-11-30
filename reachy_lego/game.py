@@ -1,8 +1,8 @@
-"""Disco Moo parts, comparison, hints, and the session log.
+"""Learning tasks, comparison, hints, and the session log.
 
-The scanner still reads a stack from top to bottom and plays those
-action keys. This module decides which dance is on screen, whether the
-stack matches it, and which sentence the laptop shows.
+The scanner reads a stack from top to bottom and plays those action
+keys. This module decides which task is on screen, whether the stack
+matches it, and which sentence the laptop shows.
 """
 
 from __future__ import annotations
@@ -17,35 +17,31 @@ from reachy_lego.block_library import BY_KEY, BlockAction
 
 LOG_PATH = Path(__file__).resolve().parent / "logs" / "disco_moo.csv"
 
-# Spoken-style clues. They point at the kind of move without naming it.
+# Spoken-style clues. They point at the kind of move without naming the block.
 _CLUE = {
-    "look_left": "Moo looked somewhere{after}. Which way?",
-    "look_right": "Moo looked somewhere{after}. Which way?",
-    "look_up": "Moo tipped its head{after}. Up or down?",
-    "look_down": "Moo tipped its head{after}. Up or down?",
-    "nod": "Did Moo nod or shake its head?",
-    "shake_head": "Did Moo nod or shake its head?",
-    "tilt_left": "Moo tilted its head toward a shoulder. Which one?",
-    "tilt_right": "Moo tilted its head toward a shoulder. Which one?",
-    "wiggle_antennas": "Moo moved its antennas{after}.",
-    "body_twist_left": "Moo turned its body{after}. Which way?",
-    "body_twist_right": "Moo turned its body{after}. Which way?",
-    "bounce": "Moo's head hopped{after}.",
+    "head_tilt_roll": "Moo rolled its head toward a shoulder{after}.",
+    "grid_snap": "Moo snapped from one pose to the next{after}.",
+    "jackson_square": "Moo traced a rectangle and twitched at a corner{after}.",
+    "pendulum_swing": "Moo swung its head like a pendulum{after}.",
+    "side_peekaboo": "Moo hid and then peeked to the side{after}.",
 }
 _GERUND = {
-    "look_left": "looking left",
-    "look_right": "looking right",
-    "look_up": "looking up",
-    "look_down": "looking down",
-    "nod": "nodding",
-    "shake_head": "shaking its head",
-    "tilt_left": "tilting left",
-    "tilt_right": "tilting right",
-    "wiggle_antennas": "wiggling its antennas",
-    "body_twist_left": "twisting left",
-    "body_twist_right": "twisting right",
-    "bounce": "bouncing",
+    "head_tilt_roll": "rolling its head",
+    "grid_snap": "snapping poses",
+    "jackson_square": "tracing a rectangle",
+    "pendulum_swing": "swinging like a pendulum",
+    "side_peekaboo": "playing peekaboo",
 }
+
+# Task 1 and Task 2 use this order. The top block in the stack is step 1.
+# Either marker ID for a move counts, because both share the action key.
+TASK_TARGET = (
+    "head_tilt_roll",
+    "grid_snap",
+    "jackson_square",
+    "pendulum_swing",
+    "side_peekaboo",
+)
 
 DEMO_LIMIT = 3
 EMOTION_LIMIT = 4
@@ -68,40 +64,40 @@ class Part:
             return ()
         return tuple(BY_KEY[key] for key in self.target)
 
+    @property
+    def snippet(self) -> str:
+        """Instructional syntax for Task 2. Display only; never evaluate it."""
+        if self.key != "task2" or not self.target:
+            return ""
+        return "\n".join(BY_KEY[key].syntax for key in self.target)
 
-VERSIONS: dict[str, tuple[Part, ...]] = {
-    "1": (
-        Part("intro", "Disco Moo", None, False, None, False),
-        Part(
-            "dance1",
-            "Dance 1: Copy Moo's dance!",
-            ("nod", "look_left", "wiggle_antennas"),
-            True,
-            None,
-            False,
-        ),
-        Part(
-            "dance2",
-            "Dance 2: Moo's big dance!",
-            ("look_up", "body_twist_right", "tilt_left", "shake_head", "bounce"),
-            True,
-            None,
-            True,
-        ),
+
+TASKS: tuple[Part, ...] = (
+    Part(
+        "task0",
+        "Make up your own dance! Pick any blocks and put them in any order. Scan your program, then watch Reachy dance",
+        None,
+        False,
+        None,
+        False,
     ),
-    "2": (
-        Part("intro", "Disco Moo", None, False, None, False),
-        Part(
-            "memory",
-            "Memory dance: Copy Moo's dance!",
-            ("look_left", "nod", "body_twist_right", "wiggle_antennas"),
-            True,
-            None,
-            False,
-        ),
-        Part("emotion", "Show Moo's feelings!", None, False, EMOTION_LIMIT, False),
+    Part(
+        "task1",
+        "Watch Reachy perform some moves. Then build the same sequence with your blocks and scan it. Check the order before you run it!",
+        TASK_TARGET,
+        True,
+        None,
+        False,
     ),
-}
+    Part(
+        "task2",
+        "Watch Reachy perform some moves. Then build the same sequence with your blocks and scan it. Check the order before you run it!",
+        TASK_TARGET,
+        True,
+        None,
+        False,
+    ),
+)
 
 
 @dataclass(frozen=True)
@@ -135,15 +131,18 @@ def encouraging_hint(target: tuple[str, ...], first: int | None, scanned_len: in
     if perfect >= 2:
         lead = f"Steps 1 to {perfect} are perfect! "
     else:
-        lead = "So close! "
+        lead = ""
     previous = target[first - 1] if first else None
-    return f"{lead}Step {first + 1} is different. {_clue(target[first], previous)}"
+    return (
+        f"That's not the right order. {lead}Step {first + 1} is different. "
+        f"{_clue(target[first], previous)} Scan again to try."
+    )
 
 
 def neutral_notice(first: int | None) -> str:
     if first is None:
-        return "The sequence does not match the dance."
-    return f"Step {first + 1} does not match the dance."
+        return "That's not the right order. Scan again to try."
+    return f"That's not the right order. Step {first + 1} does not match the dance. Scan again to try."
 
 
 def judge(part: Part, steps: tuple[BlockAction, ...], hint_style: str, emotion_successes: int) -> Plan:
@@ -160,13 +159,14 @@ def judge(part: Part, steps: tuple[BlockAction, ...], hint_style: str, emotion_s
             True,
         )
     if not part.compares or part.target is None:
-        ending = "final" if part.key == "emotion" and emotion_successes >= 1 else "reward"
-        if part.key != "emotion":
-            ending = "none"
-        message = "Moo showed that feeling!" if part.key == "emotion" else "Moo danced that stack."
-        event = "match" if part.key == "emotion" else "played"
-        matched = True if part.key == "emotion" else None
-        return Plan(ending, message, tuple("" for _ in steps), matched, event, None)
+        return Plan(
+            "none",
+            "Played from the top block down.",
+            tuple("" for _ in steps),
+            None,
+            "played",
+            None,
+        )
 
     marks: list[str] = []
     first: int | None = None
@@ -185,18 +185,16 @@ def judge(part: Part, steps: tuple[BlockAction, ...], hint_style: str, emotion_s
         first = len(keys)
     matched = keys == part.target
     if matched:
-        ending = "final" if part.final_reward else "reward"
-        title = part.screen.split(":")[0]
-        return Plan(ending, f"{title} complete!", tuple(marks), True, "match", None)
+        title = "Task 1" if part.key == "task1" else "Task 2"
+        return Plan("none", f"{title} complete! That is the right order.", tuple(marks), True, "match", None)
     hint = encouraging_hint(part.target, first, len(keys)) if hint_style == "encouraging" else neutral_notice(first)
     return Plan("oops", hint, tuple(marks), False, "mismatch", first)
 
 
 class Session:
-    """Version, part, hint style, replay count, and the CSV log."""
+    """Task, hint style, replay count, and the CSV log."""
 
     def __init__(self) -> None:
-        self.version = "1"
         self.part_index = 0
         self.hint_style = "encouraging"
         self.replays = 0
@@ -205,7 +203,7 @@ class Session:
 
     @property
     def parts(self) -> tuple[Part, ...]:
-        return VERSIONS[self.version]
+        return TASKS
 
     @property
     def part(self) -> Part:
@@ -213,14 +211,18 @@ class Session:
 
     def summary(self) -> str:
         hint = "Encouraging" if self.hint_style == "encouraging" else "Neutral"
-        name = {"1": "Memory", "2": "Memory + emotion"}[self.version]
-        return f"V{self.version} {name} · {self.part.key} · {hint}"
+        names = {"task0": "Freestyle", "task1": "Reverse", "task2": "Program"}
+        return f"Task {self.part_index} · {names[self.part.key]} · {hint}"
 
     def screen(self) -> str:
+        from reachy_lego.audio import missing_music_message
+
         extra = ""
         if self.part.target is not None:
-            shown = self.replays
-            extra = f"  Replays left: {max(0, DEMO_LIMIT - shown)}."
+            extra = f"  Replays left: {max(0, DEMO_LIMIT - self.replays)}."
+        missing = missing_music_message(self.part.key)
+        if missing:
+            extra += "  " + missing
         return self.part.screen + extra
 
     def _enter(self, index: int) -> None:
@@ -232,13 +234,8 @@ class Session:
     def press(self, key: str) -> str:
         """Apply one facilitator key. Return the action the window should run."""
         key = key.lower()
-        if key == "1":
-            self.version = "1"
-            self._enter(0)
-            return "refresh"
-        if key == "2":
-            self.version = "2"
-            self._enter(0)
+        if key in {"0", "1", "2"}:
+            self._enter(int(key))
             return "refresh"
         if key in ("]", "n"):
             self._enter(min(self.part_index + 1, len(self.parts) - 1))
@@ -305,7 +302,7 @@ class Session:
             writer.writerow(
                 [
                     datetime.now(timezone.utc).isoformat(timespec="seconds"),
-                    self.version,
+                    str(self.part_index),
                     self.part.key,
                     self.hint_style,
                     event,

@@ -7,10 +7,11 @@ from dataclasses import dataclass
 
 import time
 
-from reachy_lego.audio import play_clip
+from reachy_lego.audio import play_clip, play_task_music
 from reachy_lego.block_library import BlockAction
 from reachy_lego.detection import MarkerHit, detect_markers, highlight_markers
 from reachy_lego.game import Plan, Session
+from reachy_lego.motion import RecordingMotion
 from reachy_lego.sequence import resolve_hits
 
 
@@ -96,7 +97,9 @@ def _play_ending(motion, ending: str) -> None:
         motion.finale()
 
 
-def perform_sequence(analysis: Analysis, motion, on_update=None, plan: Plan | None = None) -> RunUpdate:
+def perform_sequence(
+    analysis: Analysis, motion, on_update=None, plan: Plan | None = None, part_key: str = ""
+) -> RunUpdate:
     """Play a sequence that has already been accepted.
 
     A rejected analysis returns before any movement. A movement error
@@ -111,6 +114,16 @@ def perform_sequence(analysis: Analysis, motion, on_update=None, plan: Plan | No
         )
 
     steps = analysis.steps
+    if part_key and isinstance(motion, RecordingMotion):
+        part_key = ""
+    if part_key:
+        note = play_task_music(part_key)
+        if note:
+            plan = Plan(plan.ending, f"{plan.message} {note}".strip(), plan.marks, plan.matched, plan.event, plan.first_wrong, plan.blocked)
+    return _play_accepted(analysis, motion, on_update, plan, steps)
+
+
+def _play_accepted(analysis: Analysis, motion, on_update, plan: Plan, steps) -> RunUpdate:
     _emit(
         on_update,
         RunUpdate(
@@ -237,7 +250,8 @@ def run_frame(frame, motion, on_update=None, session: Session | None = None) -> 
             on_update,
             RunUpdate(AppState.ERROR, plan.message, analysis.steps, None, analysis.annotated, (), False, plan.marks),
         )
-    result = perform_sequence(analysis, motion, on_update, plan)
+    part_key = session.part.key if session is not None else ""
+    result = perform_sequence(analysis, motion, on_update, plan, part_key)
     if session is not None:
         session.record(plan, analysis.steps, result.state == AppState.READY)
     return result
@@ -247,10 +261,16 @@ def _step_line(count: int) -> str:
     return " ... ".join(f"Step {index}" for index in range(1, count + 1))
 
 
-def run_demo(motion, steps: tuple[BlockAction, ...], on_update=None, start_index: int = 0) -> RunUpdate:
+def run_demo(
+    motion, steps: tuple[BlockAction, ...], on_update=None, start_index: int = 0, part_key: str = ""
+) -> RunUpdate:
     """Play the target slowly. The screen shows step numbers, not move names."""
     if not steps:
         return _emit(on_update, RunUpdate(AppState.READY, "This part has no dance to copy."))
+    if part_key and isinstance(motion, RecordingMotion):
+        part_key = ""
+    if part_key:
+        play_task_music(part_key)
     message = _step_line(len(steps))
     _emit(
         on_update,

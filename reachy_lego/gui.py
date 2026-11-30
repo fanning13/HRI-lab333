@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import queue
 import threading
+from pathlib import Path
 
 try:
     import tkinter as tk
@@ -14,9 +15,10 @@ except ModuleNotFoundError:
 import cv2
 import numpy as np
 
-from reachy_lego.block_library import BlockAction
+from reachy_lego.block_library import BY_KEY, MOVES, BlockAction, marker_ids_for
+from reachy_lego.previews import PreviewPlayer
 from reachy_lego.frames import fit_frame
-from reachy_lego.game import Session
+from reachy_lego.game import TASK_TARGET, Session
 from reachy_lego.runner import (
     AppState,
     RunUpdate,
@@ -227,7 +229,7 @@ class LegoApp(tk.Tk if tk is not None else object):
         self.program.configure(state="normal")
         self.program.delete("1.0", "end")
         if not steps:
-            self.program.insert("end", "The scanned sequence will appear here.")
+            self.program.insert("end", "The scanned sequence will appear here, top block first.")
         for index, step in enumerate(steps):
             start = self.program.index("end-1c")
             if hide_names:
@@ -263,6 +265,9 @@ class LegoApp(tk.Tk if tk is not None else object):
                 self._show_bgr(frame)
             elif self.source.error():
                 self._set_message(self.source.error(), AppState.ERROR)
+        from reachy_lego.audio import tick_music
+
+        tick_music()
         self.after(90, self._preview_tick)
 
     def _on_scan(self) -> None:
@@ -308,10 +313,42 @@ class LegoApp(tk.Tk if tk is not None else object):
     def _say(self, text: str) -> None:
         self._set_message(text)
 
+    def toggle_preview(self) -> None:
+        player = getattr(self, "preview", None)
+        if player is None:
+            self.preview = PreviewPlayer()
+        self.preview.toggle()
+        self._say(self.preview.note or f"Preview: {self.preview.action.label}")
+
+    def step_preview(self, delta: int) -> None:
+        player = getattr(self, "preview", None)
+        if player is None:
+            self.preview = PreviewPlayer()
+        player.step(delta)
+        self._say(f"Preview: {player.action.label}. {player.note}")
+
+    def toggle_move_ids(self) -> None:
+        self.show_move_ids = not getattr(self, "show_move_ids", False)
+        player = getattr(self, "preview", None)
+        if player is None:
+            self._say("Move IDs are on." if self.show_move_ids else "Move IDs are hidden.")
+            return
+        ids = ", ".join(str(marker_id) for marker_id in marker_ids_for(player.action.action_key))
+        if self.show_move_ids:
+            self._say(f"Move ID {player.action.action_key}. Markers {ids}.")
+        else:
+            self._say("Move IDs are hidden.")
+
     def _clear_program(self) -> None:
         self._marks = ()
         self._hide_names = False
+        snippet = self.session.part.snippet
         self._write_program(())
+        if snippet:
+            self.program.configure(state="normal")
+            self.program.delete("1.0", "end")
+            self.program.insert("end", snippet)
+            self.program.configure(state="disabled")
 
     def _launch(self, work) -> None:
         self._worker_running = True
@@ -385,7 +422,8 @@ def needs_drawn_window() -> bool:
     return tk.TkVersion < 8.6
 
 
-VIEW_W = 960
+VIEW_W = 1280
+VIEW_H = 960
 PREVIEW_W = 880
 PREVIEW_H = 360
 
@@ -403,7 +441,15 @@ _LILAC = (124, 78, 158)
 _SHADOW = (226, 214, 196)
 _FONT_PATH = "/System/Library/Fonts/Avenir Next.ttc"
 _MONO_PATH = "/System/Library/Fonts/Menlo.ttc"
-_FONT_INDEX = {"heavy": 8, "bold": 0, "demi": 2, "medium": 5, "regular": 7}
+_FONT_INDEX = {"heavy": 8, "bold": 0, "demi": 2, "medium": 5, "regular": 7, "semibold": 2}
+_INTER = {
+    "heavy": "Inter-Bold.otf",
+    "bold": "Inter-Bold.otf",
+    "demi": "Inter-SemiBold.otf",
+    "semibold": "Inter-SemiBold.otf",
+    "medium": "Inter-Medium.otf",
+    "regular": "Inter-Regular.otf",
+}
 _FONTS: dict[tuple[int, str], object] = {}
 
 _STATE_WORD = {
@@ -442,6 +488,16 @@ def compose_view(
     scan_enabled: bool,
     marks: tuple[str, ...] = (),
     hide_names: bool = False,
+    preview_frame=None,
+    preview_label: str = "",
+    preview_note: str = "",
+    preview_index: int | None = None,
+    executing_key: str = "",
+    snippet: str = "",
+    preview_description: str = "",
+    preview_code: str = "",
+    preview_note_sample: str = "",
+    show_move_ids: bool = False,
 ) -> tuple[np.ndarray, tuple[int, int, int, int]]:
     """Draw Disco Moo as one picture: title, camera, program, and Scan."""
     try:
@@ -451,122 +507,486 @@ def compose_view(
             state, message, mode, frame, steps, current, recorded, scan_enabled, marks, hide_names
         )
     return _compose_stage(
-        Image, ImageDraw, state, message, mode, frame, steps, current, recorded, scan_enabled, marks, hide_names
+        Image,
+        ImageDraw,
+        state,
+        message,
+        mode,
+        frame,
+        steps,
+        current,
+        recorded,
+        scan_enabled,
+        marks,
+        hide_names,
+        preview_frame,
+        preview_label,
+        preview_note,
+        preview_index,
+        executing_key,
+        snippet,
+        preview_description,
+        preview_code,
+        preview_note_sample,
+        show_move_ids,
     )
 
 
 def _compose_stage(
-    Image, ImageDraw, state, message, mode, frame, steps, current, recorded, scan_enabled, marks, hide_names
+    Image,
+    ImageDraw,
+    state,
+    message,
+    mode,
+    frame,
+    steps,
+    current,
+    recorded,
+    scan_enabled,
+    marks,
+    hide_names,
+    preview_frame=None,
+    preview_label="",
+    preview_note="",
+    preview_index=None,
+    executing_key="",
+    snippet="",
+    preview_description="",
+    preview_code="",
+    preview_note_sample="",
+    show_move_ids=False,
 ):
-    pad = 22
-    header_h = 78
-    message_h = 78
-    camera_h = PREVIEW_H
-    sequence_h = 214
-    button_h = 78
-    gap = 14
-    height = pad + header_h + gap + message_h + gap + camera_h + gap + sequence_h + button_h + 16
-    canvas = Image.new("RGB", (VIEW_W, height), _CREAM)
+    return _compose_mockup(
+        Image,
+        ImageDraw,
+        state,
+        message,
+        mode,
+        frame,
+        steps,
+        current,
+        scan_enabled,
+        hide_names,
+        marks,
+    )
+
+
+def _px(value: float) -> int:
+    """Scale a 1920×1080 mockup coordinate onto the scanner window."""
+    return int(round(value * VIEW_W / 1920))
+
+
+_STEP_BOXES: list[tuple[int, tuple[int, int, int, int]]] = []
+
+
+def step_boxes() -> list[tuple[int, tuple[int, int, int, int]]]:
+    """Click targets for Task 0, Task 1, and Task 2, in that order."""
+    return list(_STEP_BOXES)
+
+
+def _task_index(mode: str) -> int:
+    import re
+
+    found = re.search(r"Task\s+(\d+)", mode or "")
+    if not found:
+        return 0
+    return max(0, min(int(found.group(1)), 2))
+
+
+def _compose_mockup(
+    Image,
+    ImageDraw,
+    state,
+    message,
+    mode,
+    frame,
+    steps,
+    current,
+    scan_enabled,
+    hide_names,
+    marks=(),
+):
+    """Draw the Figma mockup: camera on the left, task and program on the right."""
+    page = (247, 247, 247)
+    ink = (0, 0, 0)
+    muted = (131, 129, 129)
+    line = (229, 229, 229)
+    card = (255, 255, 255)
+    pill = (217, 217, 217)
+    active_card = (202, 238, 247)
+    code = (65, 85, 201)
+    hint = (65, 128, 201)
+    shadow = (232, 232, 232)
+
+    canvas = Image.new("RGB", (VIEW_W, VIEW_H), page)
     draw = ImageDraw.Draw(canvas)
-    _spots(draw, height)
+    task_index = _task_index(mode)
 
-    y = pad
-    _logo(draw, 28, y + 8)
-    _draw(draw, "Disco Moo", (84, y + 6), 34, "heavy", _INK)
-    _draw(draw, _pretty_mode(mode), (86, y + 46), 15, "medium", _MUTED)
-    word = _STATE_WORD[state]
-    pill_w = int(_font(15, "bold").getlength(word)) + 28
-    _pill(draw, VIEW_W - pad - pill_w, y + 22, pill_w, 32, _STATE_COLOR[state], word, (255, 250, 242))
-
-    y += header_h + gap
-    card = _STATE_COLOR[state] if state == AppState.ERROR else _CARD
-    if state == AppState.CELEBRATING:
-        card = (245, 236, 250)
-    elif state in (AppState.RUNNING, AppState.SCANNING, AppState.SHOWING_SEQUENCE):
-        card = _GOLD_SOFT
-    _card(draw, pad, y, VIEW_W - pad, y + message_h, 18, card)
-    draw.rounded_rectangle((pad, y + 14, pad + 6, y + message_h - 14), radius=3, fill=_STATE_COLOR[state])
-    shown = message or "Stack the blocks, then press Scan."
-    replay = ""
-    if "Replays left:" in shown:
-        shown, _, replay = shown.partition("Replays left:")
-        shown = shown.strip(" .")
-        count = replay.strip(" .")
-        replay = f"{count} replay" if count == "1" else f"{count} replays"
-    if shown in {"", "Disco Moo"}:
-        shown = "Stack the blocks, then press Scan."
-    replay_w = int(_font(13, "bold").getlength(replay)) + 22 if replay else 0
-    lines = _wrap_px(shown, _font(20, "demi"), VIEW_W - pad * 2 - 48 - replay_w)[:2]
-    text_h = len(lines) * 26
-    text_y = y + (message_h - text_h) // 2 - 2
-    for index, line in enumerate(lines):
-        _draw(draw, line, (pad + 24, text_y + index * 26), 20, "demi", _INK)
-    if replay:
-        _pill(
-            draw,
-            VIEW_W - pad - 16 - replay_w,
-            y + (message_h - 28) // 2,
-            replay_w,
-            28,
-            _INK,
-            replay,
-            _CREAM,
-            13,
-        )
-
-    y += message_h + gap
-    _card(draw, pad, y, VIEW_W - pad, y + camera_h, 22, _WALNUT)
-    inner = (pad + 10, y + 10, VIEW_W - pad - 10, y + camera_h - 10)
+    cam = (_px(34), _px(67), _px(822), _px(960))
+    _shadow_card(draw, cam, _px(19), shadow)
+    draw.rounded_rectangle(cam, radius=_px(19), outline=line, width=max(2, _px(2)))
+    inner = (cam[0] + _px(12), cam[1] + _px(12), cam[2] - _px(12), cam[3] - _px(70))
     if frame is not None:
         shown_frame = fit_frame(frame, inner[2] - inner[0], inner[3] - inner[1])
         if shown_frame.ndim == 2:
             shown_frame = cv2.cvtColor(shown_frame, cv2.COLOR_GRAY2BGR)
-        rgb = cv2.cvtColor(shown_frame, cv2.COLOR_BGR2RGB)
-        photo = Image.fromarray(rgb)
-        px = inner[0] + (inner[2] - inner[0] - photo.width) // 2
-        py = inner[1] + (inner[3] - inner[1] - photo.height) // 2
+        photo = Image.fromarray(cv2.cvtColor(shown_frame, cv2.COLOR_BGR2RGB))
         mask = Image.new("L", photo.size, 0)
-        ImageDraw.Draw(mask).rounded_rectangle((0, 0, photo.width - 1, photo.height - 1), radius=16, fill=255)
-        canvas.paste(photo, (px, py), mask)
-    else:
-        _centered(draw, "Waiting for Moo's camera", (inner[0], inner[1], inner[2], inner[3]), 22, "medium", (236, 226, 210))
-    if state == AppState.SCANNING:
-        _pill(draw, pad + 22, y + 22, 148, 32, _GOLD, "Reading stack", _INK)
+        ImageDraw.Draw(mask).rounded_rectangle((0, 0, photo.width - 1, photo.height - 1), radius=_px(14), fill=255)
+        canvas.paste(photo, (inner[0], inner[1]), mask)
 
-    y += camera_h + gap
-    _card(draw, pad, y, VIEW_W - pad, y + sequence_h, 18, _CARD)
-    title = "Watch the steps" if hide_names else "Moo's program"
-    _draw(draw, title, (pad + 18, y + 14), 13, "bold", _MUTED)
-    if hide_names and steps:
-        _step_chips(draw, steps, current, pad + 18, y + 48, VIEW_W - pad * 2 - 36)
-    elif not steps:
-        _centered(
-            draw,
-            "The stack will show up here, top block first.",
-            (pad, y + 36, VIEW_W - pad, y + sequence_h - 8),
-            18,
-            "medium",
-            _MUTED,
-        )
-    else:
-        _program_rows(draw, steps, current, marks, pad + 16, y + 42, VIEW_W - pad * 2 - 32)
-    y += sequence_h
-    if state == AppState.SCANNING:
-        label, fill, ink = "Scanning", _GOLD, _INK
-    elif scan_enabled:
-        label, fill, ink = "Scan", _INK, (246, 239, 228)
-    else:
-        label, fill, ink = "Please wait", (214, 204, 190), _MUTED
-    button_w, button_px = 280, 52
-    x0 = (VIEW_W - button_w) // 2
-    y0 = y + (button_h - button_px) // 2
-    x1, y1 = x0 + button_w, y0 + button_px
-    draw.rounded_rectangle((x0, y0 + 3, x1, y1 + 3), radius=26, fill=_SHADOW)
-    draw.rounded_rectangle((x0, y0, x1, y1), radius=26, fill=fill)
-    _centered(draw, label, (x0, y0, x1, y1), 22, "bold", ink)
+    ready = _STATE_WORD.get(state, "Ready")
+    ready_w = int(_font(_px(24), "bold").getlength(ready)) + _px(40)
+    ready_box = (cam[2] - ready_w - _px(26), cam[1] + _px(23), cam[2] - _px(26), cam[1] + _px(23) + _px(49))
+    draw.rounded_rectangle(ready_box, radius=_px(25), fill=pill)
+    _centered(draw, ready, ready_box, _px(24), "bold", ink)
 
+    button = (_px(55), _px(889), _px(801), _px(938))
+    draw.rounded_rectangle(button, radius=_px(25), fill=pill)
+    _centered(draw, "Scan" if scan_enabled else "Please wait", button, _px(24), "bold", ink if scan_enabled else muted)
+    _draw(draw, "DISCO MOOOOOOOOOO", (_px(34), _px(984)), _px(65), "bold", ink)
+
+    _stepper(draw, _px(885), _px(67), _px(976), task_index, ink, muted, line)
+    panel_x, panel_w = _px(885), _px(976)
+    cursor = _px(162)
+    cursor = _task_panel(
+        Image,
+        draw,
+        canvas,
+        panel_x,
+        cursor,
+        panel_w,
+        task_index,
+        ink,
+        muted,
+        line,
+        card,
+        shadow,
+        code,
+        hint,
+    )
+    _program_panel(
+        Image,
+        draw,
+        canvas,
+        panel_x,
+        cursor + _px(26),
+        panel_w,
+        steps,
+        current,
+        message,
+        hide_names,
+        ink,
+        muted,
+        line,
+        card,
+        shadow,
+        active_card,
+        code,
+        marks,
+    )
     bgr = cv2.cvtColor(np.array(canvas), cv2.COLOR_RGB2BGR)
-    return bgr, (x0, y0, x1, y1)
+    return bgr, button
+
+
+def _shadow_card(draw, box, radius, shadow) -> None:
+    x0, y0, x1, y1 = box
+    draw.rounded_rectangle((x0, y0 + 3, x1, y1 + 3), radius=radius, fill=shadow)
+
+
+def _stepper(draw, x, y, width, task_index, ink, muted, line) -> None:
+    """Task names are buttons. Finish stays a label."""
+    global _STEP_BOXES
+    labels = ("Task 0", "Task 1", "Task 2", "Finish")
+    font = _font(_px(20), "bold")
+    pad_x = _px(16)
+    pill_h = _px(40)
+    widths = [int(font.getlength(label)) + pad_x * 2 for label in labels]
+    widths[-1] = int(font.getlength(labels[-1]))
+    gaps = 3
+    line_w = max(12, (width - sum(widths)) // gaps)
+    cursor = x
+    boxes: list[tuple[int, tuple[int, int, int, int]]] = []
+    for index, label in enumerate(labels):
+        if index < 3:
+            box = (cursor, y, cursor + widths[index], y + pill_h)
+            fill = ink if index == task_index else (217, 217, 217)
+            draw.rounded_rectangle(box, radius=pill_h // 2, fill=fill)
+            _centered(draw, label, box, _px(20), "bold", (255, 255, 255) if index == task_index else ink)
+            boxes.append((index, box))
+            cursor += widths[index]
+        else:
+            _draw(draw, label, (cursor, y + _px(6)), _px(20), "bold", muted)
+            cursor += widths[index]
+        if index < gaps:
+            mid = y + pill_h // 2
+            draw.line((cursor + _px(10), mid, cursor + line_w - _px(10), mid), fill=line, width=max(1, _px(2)))
+            cursor += line_w
+    _STEP_BOXES = boxes
+
+
+def _task_panel(Image, draw, canvas, x, y, width, task_index, ink, muted, line, card, shadow, code, hint) -> int:
+    lines = {
+        0: (
+            "Make up your own dance!",
+            "Pick any blocks and put them in any order.",
+            "Scan your program, then watch Reachy dance",
+        ),
+        1: (
+            "Watch Reachy perform some moves. Then build the same sequence with your blocks and scan it.",
+            "Check the order before you run it!",
+        ),
+        2: (
+            "Watch Reachy perform some moves. Then build the same sequence with your blocks and scan it.",
+            "Check the order before you run it!",
+        ),
+    }[task_index]
+    body = _font(_px(22), "regular")
+    wrapped: list[str] = []
+    for line_text in lines:
+        wrapped.extend(_wrap_px(line_text, body, width - _px(42))[:3])
+    lesson = _lesson_lines() if task_index == 2 else []
+    music_h = _px(148)
+    if task_index == 0:
+        extra = music_h
+    elif task_index == 1:
+        extra = _px(210) + _px(16) + music_h
+    else:
+        extra = _px(12) + len(lesson) * _px(16) + _px(16) + music_h
+    height = _px(21) + _px(29) + _px(18) + len(wrapped) * _px(28) + extra + _px(20)
+    box = (x, y, x + width, y + height)
+    _shadow_card(draw, box, _px(20), shadow)
+    draw.rounded_rectangle(box, radius=_px(20), fill=card, outline=line, width=1)
+    _draw(draw, "Your Task", (x + _px(21), y + _px(18)), _px(22), "bold", muted)
+    text_y = y + _px(58)
+    for row in wrapped:
+        _draw(draw, row, (x + _px(21), text_y), _px(22), "regular", ink)
+        text_y += _px(28)
+    text_y += _px(8)
+    if task_index == 1:
+        _paste_robot(Image, canvas, x + _px(21), text_y, _px(110), "robot-task.png")
+        hint_y = text_y + _px(148)
+        _draw(draw, "Need a hint?", (x + _px(21), hint_y), _px(20), "semibold", hint)
+        _draw(draw, "Take a look at Reachy move library", (x + _px(21), hint_y + _px(26)), _px(18), "regular", hint)
+        text_y = hint_y + _px(58)
+    elif task_index == 2:
+        for row in lesson:
+            _draw_mono(draw, row or " ", (x + _px(21), text_y), _px(14), code)
+            text_y += _px(16)
+        text_y += _px(8)
+    _music_bar(draw, x + _px(21), text_y, width - _px(42), task_index)
+    return y + height
+
+
+def _clock(seconds: float) -> str:
+    whole = max(0, int(seconds))
+    return f"{whole // 60}:{whole % 60:02d}"
+
+
+def _music_bar(draw, x, y, width, task_index: int) -> None:
+    """Black player: title, artist, waveform, and a bar that fills over one minute."""
+    from reachy_lego.audio import playback, track_label
+
+    state = playback()
+    part_key = f"task{task_index}"
+    title, artist = track_label(part_key)
+    duration = 60.0
+    elapsed = 0.0
+    subtitle = artist
+    if state.part_key == part_key:
+        title = state.title or title
+        duration = state.duration or 60.0
+        elapsed = state.elapsed
+        subtitle = state.note or state.artist or artist
+    fraction = 0.0 if duration <= 0 else max(0.0, min(1.0, elapsed / duration))
+    box = (x, y, x + width, y + _px(140))
+    draw.rounded_rectangle(box, radius=_px(10), fill=(0, 0, 0))
+    _draw(draw, title or "Music", (x + _px(16), y + _px(10)), _px(16), "bold", (255, 255, 255))
+    clock = f"{_clock(elapsed)} / {_clock(duration)}"
+    clock_w = int(_font(_px(14), "bold").getlength(clock))
+    _draw(draw, clock, (x + width - clock_w - _px(16), y + _px(12)), _px(14), "bold", (255, 255, 255))
+    _draw(draw, subtitle, (x + _px(16), y + _px(32)), _px(13), "regular", (220, 220, 220))
+    wave_left = x + _px(16)
+    wave_right = x + width - _px(16)
+    mid = y + _px(64)
+    gap = max(3, _px(4))
+    played_until = wave_left + int((wave_right - wave_left) * fraction)
+    index = 0
+    bar_x = wave_left
+    while bar_x < wave_right:
+        bar_h = _px(6 + ((index * 17) % 18))
+        color = (255, 255, 255) if bar_x <= played_until else (90, 90, 90)
+        draw.line((bar_x, mid - bar_h // 2, bar_x, mid + bar_h // 2), fill=color, width=max(1, _px(2)))
+        bar_x += gap
+        index += 1
+    track = (wave_left, y + _px(84), wave_right, y + _px(90))
+    draw.rounded_rectangle(track, radius=_px(3), fill=(70, 70, 70))
+    if fraction > 0:
+        fill_x = track[0] + max(_px(8), int((track[2] - track[0]) * fraction))
+        draw.rounded_rectangle((track[0], track[1], min(track[2], fill_x), track[3]), radius=_px(3), fill=(255, 255, 255))
+        knob = min(track[2], fill_x)
+        knob_y = (track[1] + track[3]) // 2
+        radius = _px(5)
+        draw.ellipse((knob - radius, knob_y - radius, knob + radius, knob_y + radius), fill=(255, 255, 255))
+    _player_buttons(draw, x + _px(16), y + _px(108), width - _px(32), task_index, state)
+
+
+_PLAYER_BOXES: list[tuple[str, tuple[int, int, int, int]]] = []
+
+
+def player_boxes() -> list[tuple[str, tuple[int, int, int, int]]]:
+    """Click targets for Mute, Play, and Replay on the visible track."""
+    return list(_PLAYER_BOXES)
+
+
+def _player_buttons(draw, x, y, width, task_index: int, state) -> None:
+    global _PLAYER_BOXES
+    mine = state.part_key == f"task{task_index}"
+    specs = (
+        ("mute", "Muted" if mine and state.muted else "Mute"),
+        ("play", "Pause" if mine and state.active else "Play"),
+        ("replay", "Replay"),
+    )
+    gap = _px(8)
+    button_w = max(_px(70), (width - gap * 2) // 3)
+    button_h = _px(28)
+    boxes: list[tuple[str, tuple[int, int, int, int]]] = []
+    for index, (action, label) in enumerate(specs):
+        left = x + index * (button_w + gap)
+        box = (left, y, left + button_w, y + button_h)
+        filled = action == "mute" and mine and state.muted
+        draw.rounded_rectangle(
+            box,
+            radius=button_h // 2,
+            fill=(255, 255, 255) if filled else (45, 45, 45),
+            outline=(190, 190, 190),
+            width=1,
+        )
+        _centered(draw, label, box, _px(13), "bold", (0, 0, 0) if filled else (255, 255, 255))
+        boxes.append((action, box))
+    _PLAYER_BOXES = boxes
+
+
+def _program_panel(
+    Image,
+    draw,
+    canvas,
+    x,
+    y,
+    width,
+    steps,
+    current,
+    message,
+    hide_names,
+    ink,
+    muted,
+    line,
+    card,
+    shadow,
+    active_card,
+    code,
+    marks=(),
+) -> None:
+    notice = _program_notice(message)
+    notice_rows = _wrap_px(notice, _font(_px(16), "bold"), width - _px(42)) if notice else []
+    rows = list(steps[:3])
+    card_h = _px(150)
+    gap = _px(16)
+    body_h = _px(64) if not rows else len(rows) * (card_h + gap) + _px(8)
+    if notice_rows:
+        body_h += len(notice_rows) * _px(22) + _px(8)
+    height = _px(64) + body_h
+    box = (x, y, x + width, min(VIEW_H - _px(16), y + height))
+    _shadow_card(draw, box, _px(20), shadow)
+    draw.rounded_rectangle(box, radius=_px(20), fill=card, outline=line, width=1)
+    _draw(draw, "Moo’s Program", (x + _px(21), y + _px(16)), _px(22), "bold", muted)
+    cursor = y + _px(56)
+    if notice_rows:
+        color = _notice_color(notice, ink)
+        for row in notice_rows:
+            _draw(draw, row, (x + _px(21), cursor), _px(16), "bold", color)
+            cursor += _px(22)
+        cursor += _px(8)
+    if not rows:
+        _draw(draw, "Nothing yet, start assembling", (x + _px(21), cursor), _px(22), "regular", ink)
+        return
+    robot_w, robot_h = _px(78), _px(96)
+    for index, step in enumerate(rows):
+        row_box = (x + _px(21), cursor, x + width - _px(21), cursor + card_h)
+        mark = marks[index] if index < len(marks) else ""
+        if mark == "match":
+            fill = (214, 240, 220)
+        elif mark in {"wrong", "extra"}:
+            fill = (255, 220, 220)
+        elif current == index:
+            fill = active_card
+        else:
+            fill = card
+        draw.rounded_rectangle(row_box, radius=_px(16), fill=fill, outline=line, width=1)
+        title = f"Step {index + 1}" if hide_names else step.action_key
+        _draw(draw, title, (row_box[0] + _px(16), row_box[1] + _px(12)), _px(15), "semibold", ink)
+        tag = "Right" if mark == "match" else "Not this one" if mark in {"wrong", "extra"} else ""
+        if tag:
+            tag_color = (18, 122, 58) if mark == "match" else (176, 42, 42)
+            tag_w = int(_font(_px(14), "bold").getlength(tag))
+            tag_x = row_box[2] - robot_w - _px(28) - tag_w
+            _draw(draw, tag, (tag_x, row_box[1] + _px(12)), _px(14), "bold", tag_color)
+        if not hide_names:
+            _draw(draw, step.description, (row_box[0] + _px(16), row_box[1] + _px(36)), _px(14), "regular", ink)
+            code_y = row_box[1] + _px(64)
+            for row in _move_lines(step)[:3]:
+                _draw_mono(draw, row, (row_box[0] + _px(16), code_y), _px(13), code)
+                code_y += _px(18)
+        _paste_robot(Image, canvas, row_box[2] - robot_w - _px(12), row_box[1] + _px(18), robot_w, "robot-card.png")
+        cursor += card_h + gap
+    extra = len(steps) - len(rows)
+    if extra > 0:
+        _draw(draw, f"+ {extra} more", (x + _px(21), cursor), _px(14), "regular", muted)
+
+
+def _notice_color(text: str, ink) -> tuple[int, int, int]:
+    if "right order" in text and "not the right order" not in text.lower():
+        return (18, 122, 58)
+    lowered = text.lower()
+    if "not the right order" in lowered or "does not match" in lowered or "is different" in lowered:
+        return (176, 42, 42)
+    return ink
+
+
+def _program_notice(message: str) -> str:
+    text = (message or "").strip()
+    if not text:
+        return ""
+    if text.startswith("Make up your own dance") or text.startswith("Watch Reachy perform"):
+        return ""
+    if text.startswith("Task ") and "Replays left" in text:
+        return ""
+    return text
+
+
+def _lesson_lines() -> list[str]:
+    lines: list[str] = []
+    for index, key in enumerate(TASK_TARGET, start=1):
+        action = BY_KEY[key]
+        lines.append(f"# Block {index} — {action.label}")
+        lines.extend(_move_lines(action))
+        lines.append("")
+    return lines
+
+
+def _move_lines(action: BlockAction) -> list[str]:
+    return [row for row in action.motion_code.splitlines() if not row.startswith("body.move")]
+
+
+def _paste_robot(Image, canvas, x, y, width, filename: str) -> None:
+    path = Path(__file__).resolve().parent / "assets" / filename
+    if not path.is_file():
+        return
+    photo = Image.open(path).convert("RGBA")
+    height = max(1, int(photo.height * width / photo.width))
+    photo = photo.resize((width, height))
+    canvas.paste(photo, (x, y), photo)
+
 
 
 def _spots(draw, height: int) -> None:
@@ -638,22 +1058,42 @@ def _step_chips(draw, steps, current, x, y, width) -> None:
         _centered(draw, "Step", (left, y + 36, left + size, y + size - 4), 11, "bold", ink)
 
 
+def _library_chips(draw, x, y, width, selected: int | None, executing_key: str) -> None:
+    """Every block, with the preview and the move now running marked."""
+    gap = 8
+    chip_h = 24
+    cursor_x = x
+    cursor_y = y
+    for index, action in enumerate(MOVES):
+        word = action.label
+        chip_w = int(_font(12, "bold").getlength(word)) + 16
+        if cursor_x + chip_w > x + width:
+            cursor_x = x
+            cursor_y += chip_h + 4
+        executing = action.action_key == executing_key
+        chosen = index == selected
+        fill = _GOLD if executing else _CARD
+        outline = _INK if chosen or executing else (214, 204, 190)
+        ink = _INK
+        draw.rounded_rectangle(
+            (cursor_x, cursor_y, cursor_x + chip_w, cursor_y + chip_h),
+            radius=12,
+            fill=fill,
+            outline=outline,
+            width=2,
+        )
+        _centered(draw, word, (cursor_x, cursor_y, cursor_x + chip_w, cursor_y + chip_h), 12, "bold", ink)
+        cursor_x += chip_w + gap
+
+
 def _pretty_mode(mode: str) -> str:
     dry = mode.startswith("Dry run")
-    version = part = hint = ""
+    pieces = []
     for piece in (item.strip() for item in mode.split("·")):
         piece = piece.removeprefix("Dry run").strip(" ·")
-        if not piece:
-            continue
-        if piece.startswith("V1"):
-            version = "Version 1"
-        elif piece.startswith("V2"):
-            version = "Version 2"
-        elif piece in _PART_WORD:
-            part = _PART_WORD[piece]
-        else:
-            hint = piece
-    text = "   ·   ".join(item for item in (version, part, hint) if item)
+        if piece:
+            pieces.append(piece)
+    text = "   ·   ".join(pieces)
     return f"Dry run   ·   {text}" if dry else text
 
 
@@ -664,8 +1104,12 @@ def _font(size: int, weight: str):
         return cached
     from PIL import ImageFont
 
+    inter = Path.home() / "Library" / "Fonts" / _INTER.get(weight, "Inter-Regular.otf")
     try:
-        font = ImageFont.truetype(_FONT_PATH, size, index=_FONT_INDEX[weight])
+        if inter.is_file():
+            font = ImageFont.truetype(str(inter), size)
+        else:
+            font = ImageFont.truetype(_FONT_PATH, size, index=_FONT_INDEX.get(weight, 7))
     except (OSError, ImportError, ValueError):
         font = ImageFont.load_default()
     _FONTS[key] = font
@@ -682,8 +1126,9 @@ def _draw_mono(draw, text: str, origin: tuple[int, int], size: int, fill) -> Non
     if font is None:
         from PIL import ImageFont
 
+        mono = Path.home() / "Library" / "Fonts" / "SuisseIntlMono-Regular.otf"
         try:
-            font = ImageFont.truetype(_MONO_PATH, size)
+            font = ImageFont.truetype(str(mono) if mono.is_file() else _MONO_PATH, size)
         except (OSError, ImportError, ValueError):
             font = _font(size, "regular")
         _FONTS[key] = font
@@ -782,8 +1227,23 @@ def _mark_word(marks: tuple[str, ...] | list[str], index: int) -> str:
 
 def dispatch_key(window, key: str) -> None:
     """Facilitator keys shared by both windows. Scan stays the S key."""
-    if window._worker_running or not key:
+    if not key:
         return
+    if key == "v":
+        window.toggle_preview()
+        return
+    if key == ",":
+        window.step_preview(-1)
+        return
+    if key == ".":
+        window.step_preview(1)
+        return
+    if key == "d":
+        window.toggle_move_ids()
+        return
+    if window._worker_running:
+        return
+    previous = window.session.part.key
     action = window.session.press(key)
     if action == "scan":
         window._on_scan()
@@ -791,6 +1251,10 @@ def dispatch_key(window, key: str) -> None:
     if action == "refresh":
         window._clear_program()
         window._say(window.session.screen())
+        if window.session.part.key != previous or key in {"0", "1", "2"}:
+            from reachy_lego.audio import play_task_music
+
+            play_task_music(window.session.part.key)
         return
     if action == "demo":
         reason = window.session.begin_demo()
@@ -799,7 +1263,8 @@ def dispatch_key(window, key: str) -> None:
             return
         steps = window.session.part.actions
         window.session.record_show("demo", window.session.part.screen)
-        window._launch(lambda on_update: run_demo(window.motion, steps, on_update))
+        part_key = window.session.part.key
+        window._launch(lambda on_update: run_demo(window.motion, steps, on_update, part_key=part_key))
         return
     if action == "partial":
         start = window.session.last_wrong
@@ -815,7 +1280,8 @@ def dispatch_key(window, key: str) -> None:
             start = 0
         steps = window.session.part.actions
         window.session.record_show("demo", f"from step {start + 1}")
-        window._launch(lambda on_update: run_demo(window.motion, steps, on_update, start))
+        part_key = window.session.part.key
+        window._launch(lambda on_update: run_demo(window.motion, steps, on_update, start, part_key))
         return
     if action == "intro":
         window.session.record_show("intro", "opening")
@@ -850,8 +1316,23 @@ class DrawnWindow:
         self._anim_frame = None
         self._anim_step = 0
         self._button = (0, 0, 0, 0)
+        self._step_boxes: list[tuple[int, tuple[int, int, int, int]]] = []
+        self._player_boxes: list[tuple[str, tuple[int, int, int, int]]] = []
         self._scan_click = False
+        self._task_click: int | None = None
+        self._player_click: str | None = None
+        self.preview = PreviewPlayer()
+        self.show_move_ids = False
         self.state_log: list[AppState] = [self.state]
+
+    def toggle_preview(self) -> None:
+        self.preview.toggle()
+
+    def step_preview(self, delta: int) -> None:
+        self.preview.step(delta)
+
+    def toggle_move_ids(self) -> None:
+        self.show_move_ids = not self.show_move_ids
 
     def _mode(self) -> str:
         if not self.camera_ready:
@@ -886,6 +1367,14 @@ class DrawnWindow:
     def _on_mouse(self, event, x, y, _flags, _param) -> None:
         if event != cv2.EVENT_LBUTTONDOWN:
             return
+        for action, (x0, y0, x1, y1) in self._player_boxes:
+            if x0 <= x < x1 and y0 <= y < y1:
+                self._player_click = action
+                return
+        for index, (x0, y0, x1, y1) in self._step_boxes:
+            if x0 <= x < x1 and y0 <= y < y1:
+                self._task_click = index
+                return
         x0, y0, x1, y1 = self._button
         if x0 <= x < x1 and y0 <= y < y1:
             self._scan_click = True
@@ -992,17 +1481,41 @@ class DrawnWindow:
         title = "Disco Moo"
         cv2.namedWindow(title, cv2.WINDOW_AUTOSIZE)
         cv2.setMouseCallback(title, self._on_mouse)
-        print("Disco Moo is open. S scans. 1 or 2 picks the version. ] next part. R replays. Esc closes.", flush=True)
+        print(
+            "Disco Moo is open. Click Task 0, Task 1, or Task 2, or press 0, 1, or 2. "
+            "S scans. Esc closes.",
+            flush=True,
+        )
+        from reachy_lego.audio import bind_speaker_from_motion, play_task_music, stop_task_music, tick_music
+
+        bind_speaker_from_motion(self.motion)
+        play_task_music(self.session.part.key)
         seen = False
         try:
             while not self._closed:
                 self._drain()
+                tick_music()
+                if self._player_click is not None:
+                    action = self._player_click
+                    self._player_click = None
+                    from reachy_lego.audio import control_player
+
+                    control_player(action)
+                if self._task_click is not None:
+                    choice = self._task_click
+                    self._task_click = None
+                    dispatch_key(self, str(choice))
                 if self._scan_click:
                     self._scan_click = False
                     self._on_scan()
                 frame = self._preview()
                 if frame is None and self.source.error() and self.state != AppState.SCANNING:
                     self._message = self.source.error()
+                executing = ""
+                if self._current is not None and self._steps:
+                    executing = self._steps[self._current].action_key
+                    self.preview.follow(executing)
+                preview_frame = self.preview.read()
                 image, self._button = compose_view(
                     self.state,
                     self._message,
@@ -1014,7 +1527,19 @@ class DrawnWindow:
                     scan_allowed(self.state, self.camera_ready) and not self._worker_running,
                     self._marks,
                     self._hide_names,
+                    preview_frame,
+                    self.preview.action.label,
+                    self.preview.note,
+                    self.preview.index,
+                    executing,
+                    self.session.part.snippet,
+                    self.preview.action.description,
+                    self.preview.action.motion_code,
+                    self.preview.action.sample_note,
+                    self.show_move_ids,
                 )
+                self._step_boxes = step_boxes()
+                self._player_boxes = player_boxes()
                 cv2.imshow(title, image)
                 key = cv2.waitKey(30)
                 if key != -1 and (key & 0xFF) in (27, ord("q")):
@@ -1037,11 +1562,22 @@ class DrawnWindow:
             except Exception:
                 pass
             cv2.destroyAllWindows()
+            self.preview.close()
+            stop_task_music()
 
 
 def launch_gui(source, motion, dry_run: bool, camera_ready: bool, startup_message: str = "") -> None:
+    from reachy_lego.audio import bind_speaker_from_motion
+
+    bind_speaker_from_motion(motion)
     if needs_drawn_window():
         DrawnWindow(source, motion, dry_run, camera_ready, startup_message).run()
         return
+    from reachy_lego.audio import play_task_music, stop_task_music
+
     app = LegoApp(source, motion, dry_run, camera_ready, startup_message)
-    app.mainloop()
+    play_task_music(app.session.part.key)
+    try:
+        app.mainloop()
+    finally:
+        stop_task_music()

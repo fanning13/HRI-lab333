@@ -52,10 +52,15 @@ def _head_pose(yaw: float = 0.0, pitch: float = 0.0, roll: float = 0.0):
 
 
 class ReachyMotion:
-    """Registry action keys to predefined ``goto_target`` sequences."""
+    """Registry action keys to predefined moves.
+
+    Each key plays one move from the official dances library with
+    ``RecordedMoves`` and ``play_move``.
+    """
 
     def __init__(self, mini):
         self._mini = mini
+        self._library = None
 
     def perform(self, action_key: str) -> None:
         try:
@@ -63,6 +68,17 @@ class ReachyMotion:
         except KeyError as exc:
             raise KeyError(f"unknown action key {action_key}") from exc
         handler(self)
+
+    def play_library_move(self, move_id: str) -> None:
+        """Play one dances-library move by its official id. Blocks until it finishes."""
+        if self._library is None:
+            from reachy_mini.motion.recorded_move import RecordedMoves
+
+            from reachy_lego.block_library import DANCE_LIBRARY
+
+            self._library = RecordedMoves(DANCE_LIBRARY)
+        move = self._library.get(move_id)
+        self._mini.play_move(move, initial_goto_duration=0.5, sound=False)
 
     def _goto(
         self,
@@ -186,17 +202,17 @@ class ReachyMotion:
                 self._goto(**pose)
 
 
+def _library_handler(move_id: str):
+    def play(motion: ReachyMotion) -> None:
+        motion.play_library_move(move_id)
+
+    return play
+
+
 ACTION_HANDLERS = {
-    "look_left": ReachyMotion.look_left,
-    "look_right": ReachyMotion.look_right,
-    "nod": ReachyMotion.nod,
-    "shake_head": ReachyMotion.shake_head,
-    "wiggle_antennas": ReachyMotion.wiggle_antennas,
-    "body_twist_left": ReachyMotion.body_twist_left,
-    "body_twist_right": ReachyMotion.body_twist_right,
-    "look_up": ReachyMotion.look_up,
-    "look_down": ReachyMotion.look_down,
-    "tilt_left": ReachyMotion.tilt_left,
-    "tilt_right": ReachyMotion.tilt_right,
-    "bounce": ReachyMotion.bounce,
+    "head_tilt_roll": _library_handler("head_tilt_roll"),
+    "grid_snap": _library_handler("grid_snap"),
+    "jackson_square": _library_handler("jackson_square"),
+    "pendulum_swing": _library_handler("pendulum_swing"),
+    "side_peekaboo": _library_handler("side_peekaboo"),
 }

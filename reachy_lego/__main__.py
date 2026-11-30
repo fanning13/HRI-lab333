@@ -1,7 +1,7 @@
 """Disco Moo scanner.
 
     python -m reachy_lego --check
-    python -m reachy_lego --dry-run --image reachy_lego/markers/10_look_left.png
+    python -m reachy_lego --dry-run --image reachy_lego/markers/12_grid_snap.png
     python -m reachy_lego
 """
 

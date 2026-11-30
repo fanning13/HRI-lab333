@@ -1,92 +1,83 @@
 {
   "dictionary": "DICT_6X6_250",
-  "side_px": 600,
-  "margin_px": 100,
-  "print_instructions": "Print each sheet at the same scale. The marker itself must stay square: scale uniformly, and do not crop the black border or the white margin. To change the printed size, rerun this tool with --side PIXELS or scale uniformly in the print dialog. Attach the printed marker flat on the camera-facing side of the block. The camera must see every marker in the stack; a hidden marker cannot be decoded.",
+  "width_cm": 7.0,
+  "height_cm": 3.5,
+  "dpi": 300,
+  "width_px": 827,
+  "height_px": 413,
+  "side_px": 330,
+  "margin_px": 41,
+  "print_instructions": "Each card is 7 cm wide and 3.5 cm tall. Print at actual size (100% scale, 300 DPI). Do not fit the page, crop the black border, or crop the white margin. The marker must stay square. Attach the printed card flat on the camera-facing side of the block. The camera must see every marker in the stack; a hidden marker cannot be decoded.",
   "markers": [
     {
       "marker_id": 10,
-      "label": "Look left",
-      "syntax": "head.turn_left()",
-      "action_key": "look_left",
-      "file": "10_look_left.png"
+      "label": "Ear to shoulder",
+      "syntax": "head.move(roll=15)",
+      "action_key": "head_tilt_roll",
+      "file": "10_head_tilt_roll.png"
     },
     {
       "marker_id": 11,
-      "label": "Look right",
-      "syntax": "head.turn_right()",
-      "action_key": "look_right",
-      "file": "11_look_right.png"
+      "label": "Ear to shoulder",
+      "syntax": "head.move(roll=15)",
+      "action_key": "head_tilt_roll",
+      "file": "11_head_tilt_roll.png"
     },
     {
       "marker_id": 12,
-      "label": "Nod",
-      "syntax": "head.nod()",
-      "action_key": "nod",
-      "file": "12_nod.png"
+      "label": "Grid snap",
+      "syntax": "head.move(pitch=20, yaw=20)",
+      "action_key": "grid_snap",
+      "file": "12_grid_snap.png"
     },
     {
       "marker_id": 13,
-      "label": "Shake head",
-      "syntax": "head.shake_no()",
-      "action_key": "shake_head",
-      "file": "13_shake_head.png"
+      "label": "Grid snap",
+      "syntax": "head.move(pitch=20, yaw=20)",
+      "action_key": "grid_snap",
+      "file": "13_grid_snap.png"
     },
     {
       "marker_id": 14,
-      "label": "Wiggle antennas",
-      "syntax": "antennas.wiggle_both()",
-      "action_key": "wiggle_antennas",
-      "file": "14_wiggle_antennas.png"
+      "label": "Rectangle",
+      "syntax": "head.move(roll=-6.9, y=0.035, z=0.015)",
+      "action_key": "jackson_square",
+      "file": "14_jackson_square.png"
     },
     {
       "marker_id": 15,
-      "label": "Twist left",
-      "syntax": "body.turn_left()",
-      "action_key": "body_twist_left",
-      "file": "15_body_twist_left.png"
+      "label": "Rectangle",
+      "syntax": "head.move(roll=-6.9, y=0.035, z=0.015)",
+      "action_key": "jackson_square",
+      "file": "15_jackson_square.png"
     },
     {
       "marker_id": 16,
-      "label": "Twist right",
-      "syntax": "body.turn_right()",
-      "action_key": "body_twist_right",
-      "file": "16_body_twist_right.png"
+      "label": "Pendulum",
+      "syntax": "head.move(roll=-25)",
+      "action_key": "pendulum_swing",
+      "file": "16_pendulum_swing.png"
     },
     {
       "marker_id": 17,
-      "label": "Look up",
-      "syntax": "head.look_up()",
-      "action_key": "look_up",
-      "file": "17_look_up.png"
+      "label": "Pendulum",
+      "syntax": "head.move(roll=-25)",
+      "action_key": "pendulum_swing",
+      "file": "17_pendulum_swing.png"
     },
     {
       "marker_id": 18,
-      "label": "Look down",
-      "syntax": "head.look_down()",
-      "action_key": "look_down",
-      "file": "18_look_down.png"
+      "label": "Peekaboo",
+      "syntax": "head.move(pitch=20, y=0.015, z=-0.020)",
+      "action_key": "side_peekaboo",
+      "file": "18_side_peekaboo.png"
     },
     {
       "marker_id": 19,
-      "label": "Tilt left",
-      "syntax": "head.tilt_left()",
-      "action_key": "tilt_left",
-      "file": "19_tilt_left.png"
-    },
-    {
-      "marker_id": 20,
-      "label": "Tilt right",
-      "syntax": "head.tilt_right()",
-      "action_key": "tilt_right",
-      "file": "20_tilt_right.png"
-    },
-    {
-      "marker_id": 21,
-      "label": "Bounce",
-      "syntax": "head.bounce()",
-      "action_key": "bounce",
-      "file": "21_bounce.png"
+      "label": "Peekaboo",
+      "syntax": "head.move(pitch=20, y=0.015, z=-0.020)",
+      "action_key": "side_peekaboo",
+      "file": "19_side_peekaboo.png"
     }
   ]
 }

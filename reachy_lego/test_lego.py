@@ -22,11 +22,20 @@ from reachy_lego.block_library import (
     BLOCK_ACTIONS,
     BY_ID,
     BY_KEY,
+    MOVES,
     BlockAction,
     filename_for,
+    marker_ids_for,
 )
 from reachy_lego.detection import MarkerHit, aruco_dictionary, detect_markers, order_hits
-from reachy_lego.marker_sheet import quiet_margin, render_marker_sheet, write_marker_pack
+from reachy_lego.marker_sheet import (
+    CARD_HEIGHT_CM,
+    CARD_WIDTH_CM,
+    PRINT_DPI,
+    card_layout,
+    render_marker_sheet,
+    write_marker_pack,
+)
 from reachy_lego.motion import RecordingMotion
 from reachy_lego.runner import AppState, Analysis, perform_sequence, run_frame, scan_allowed
 from reachy_lego.sequence import code_listing, natural_language, resolve_hits
@@ -35,18 +44,16 @@ from reachy_lego.sequence import code_listing, natural_language, resolve_hits
 PACKAGE = Path(__file__).resolve().parent
 REPO = PACKAGE.parent
 EXPECTED = (
-    (10, "Look left", "head.turn_left()", "look_left"),
-    (11, "Look right", "head.turn_right()", "look_right"),
-    (12, "Nod", "head.nod()", "nod"),
-    (13, "Shake head", "head.shake_no()", "shake_head"),
-    (14, "Wiggle antennas", "antennas.wiggle_both()", "wiggle_antennas"),
-    (15, "Twist left", "body.turn_left()", "body_twist_left"),
-    (16, "Twist right", "body.turn_right()", "body_twist_right"),
-    (17, "Look up", "head.look_up()", "look_up"),
-    (18, "Look down", "head.look_down()", "look_down"),
-    (19, "Tilt left", "head.tilt_left()", "tilt_left"),
-    (20, "Tilt right", "head.tilt_right()", "tilt_right"),
-    (21, "Bounce", "head.bounce()", "bounce"),
+    (10, "Ear to shoulder", "head.move(roll=15)", "head_tilt_roll"),
+    (11, "Ear to shoulder", "head.move(roll=15)", "head_tilt_roll"),
+    (12, "Grid snap", "head.move(pitch=20, yaw=20)", "grid_snap"),
+    (13, "Grid snap", "head.move(pitch=20, yaw=20)", "grid_snap"),
+    (14, "Rectangle", "head.move(roll=-6.9, y=0.035, z=0.015)", "jackson_square"),
+    (15, "Rectangle", "head.move(roll=-6.9, y=0.035, z=0.015)", "jackson_square"),
+    (16, "Pendulum", "head.move(roll=-25)", "pendulum_swing"),
+    (17, "Pendulum", "head.move(roll=-25)", "pendulum_swing"),
+    (18, "Peekaboo", "head.move(pitch=20, y=0.015, z=-0.020)", "side_peekaboo"),
+    (19, "Peekaboo", "head.move(pitch=20, y=0.015, z=-0.020)", "side_peekaboo"),
 )
 
 
@@ -71,36 +78,68 @@ def _stack(marker_ids: list[int], side: int = 200, gap: int = 90) -> np.ndarray:
 
 
 class RegistryTests(unittest.TestCase):
-    def test_registry_matches_the_twelve_actions(self):
+    def test_registry_matches_the_ten_actions(self):
         self.assertEqual(ARUCO_DICTIONARY, "DICT_6X6_250")
+        self.assertEqual(len(BLOCK_ACTIONS), 10)
         found = tuple((item.marker_id, item.label, item.syntax, item.action_key) for item in BLOCK_ACTIONS)
         self.assertEqual(found, EXPECTED)
+        self.assertEqual(len(set(BY_ID)), 10)
+        self.assertEqual(len(MOVES), 5)
         self.assertEqual(set(BY_ID), {item[0] for item in EXPECTED})
         self.assertEqual(set(BY_KEY), {item[3] for item in EXPECTED})
+        self.assertEqual([move.action_key for move in MOVES], [
+            "head_tilt_roll",
+            "grid_snap",
+            "jackson_square",
+            "pendulum_swing",
+            "side_peekaboo",
+        ])
+        for action in BLOCK_ACTIONS:
+            self.assertEqual(action.action_key, action.library_move)
+            self.assertIn("tfrere/reachy-mini-move-previews", action.preview_url or "")
+            self.assertTrue((action.preview_url or "").endswith(action.library_move + ".mp4"))
+            self.assertIn("head.move(", action.motion_code)
+            self.assertIn("antennas.move(left=", action.motion_code)
+            self.assertIn("body.move(yaw=0)", action.motion_code)
+            self.assertEqual(action.syntax, action.motion_code.splitlines()[0])
+            self.assertTrue(action.description)
+        self.assertEqual(marker_ids_for("head_tilt_roll"), (10, 11))
+        self.assertEqual(marker_ids_for("side_peekaboo"), (18, 19))
+        self.assertEqual(BY_ID[10].motion_code, BY_ID[11].motion_code)
+        self.assertIn("roll=15", BY_ID[10].motion_code)
+        self.assertIn("left=0.785, right=-0.785", BY_ID[10].motion_code)
 
     def test_filename_uses_id_and_action_key(self):
-        self.assertEqual(filename_for(BY_ID[10]), "10_look_left.png")
+        self.assertEqual(filename_for(BY_ID[12]), "12_grid_snap.png")
+        self.assertEqual(filename_for(BY_ID[13]), "13_grid_snap.png")
 
 
 class DetectionTests(unittest.TestCase):
     def test_each_registered_marker_generates_and_detects(self):
         for action in BLOCK_ACTIONS:
             with self.subTest(marker_id=action.marker_id):
-                sheet = render_marker_sheet(action, side=240)
+                sheet = render_marker_sheet(action)
                 hits = detect_markers(sheet)
                 self.assertEqual([hit.marker_id for hit in hits], [action.marker_id])
 
     def test_sheet_keeps_a_square_marker_and_puts_text_outside_it(self):
         action = BY_ID[14]
-        side = 240
-        margin = quiet_margin(side)
+        width, height, margin, side = card_layout()
         marker = cv2.aruco.generateImageMarker(aruco_dictionary(), action.marker_id, side)
-        sheet = render_marker_sheet(action, side)
+        sheet = render_marker_sheet(action)
         crop = sheet[margin : margin + side, margin : margin + side]
         np.testing.assert_array_equal(crop, marker)
-        self.assertEqual(sheet.shape[1], side + 2 * margin)
-        self.assertGreater(sheet.shape[0], side + 2 * margin)
+        self.assertEqual(sheet.shape, (height, width))
+        self.assertAlmostEqual(width / PRINT_DPI * 2.54, CARD_WIDTH_CM, delta=0.05)
+        self.assertAlmostEqual(height / PRINT_DPI * 2.54, CARD_HEIGHT_CM, delta=0.05)
+        self.assertGreater(sheet.shape[1], sheet.shape[0])
         self.assertEqual(crop.shape, (side, side))
+        quiet = sheet[margin : margin + side, margin + side : margin + side + margin]
+        self.assertTrue(np.all(quiet == 255))
+        text_column = sheet[:, margin + side + margin :]
+        ink = np.argwhere(text_column < 200)
+        self.assertGreater(len(ink), 0)
+        self.assertLess(int(ink[:, 1].min()), 8)
 
     def test_order_is_top_to_bottom_and_keeps_duplicate_ids(self):
         ordered = order_hits([_hit(12, 300), _hit(10, 10), _hit(10, 150, x=4)])
@@ -114,7 +153,7 @@ class DetectionTests(unittest.TestCase):
 
     def test_manifest_lists_dictionary_label_syntax_and_key(self):
         with tempfile.TemporaryDirectory() as directory:
-            manifest_path = write_marker_pack(Path(directory), side=180)
+            manifest_path = write_marker_pack(Path(directory))
             import json
 
             manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
@@ -123,17 +162,23 @@ class DetectionTests(unittest.TestCase):
             [(row["marker_id"], row["label"], row["syntax"], row["action_key"]) for row in manifest["markers"]],
             list(EXPECTED),
         )
+        self.assertEqual(manifest["width_cm"], CARD_WIDTH_CM)
+        self.assertEqual(manifest["height_cm"], CARD_HEIGHT_CM)
         self.assertIn("facing", manifest["print_instructions"].lower())
         self.assertIn("square", manifest["print_instructions"].lower())
+        self.assertIn("7 cm", manifest["print_instructions"])
 
 
 class SequenceTests(unittest.TestCase):
     def test_duplicate_ids_stay_in_order(self):
         resolved = resolve_hits([_hit(10, 0), _hit(10, 40), _hit(12, 80)])
         self.assertTrue(resolved.ok)
-        self.assertEqual([step.action_key for step in resolved.steps], ["look_left", "look_left", "nod"])
-        self.assertEqual(natural_language(resolved.steps), "1. Look left\n2. Look left\n3. Nod")
-        self.assertEqual(code_listing(resolved.steps), "head.turn_left()\nhead.turn_left()\nhead.nod()")
+        self.assertEqual([step.action_key for step in resolved.steps], ["head_tilt_roll", "head_tilt_roll", "grid_snap"])
+        self.assertEqual(natural_language(resolved.steps), "1. Ear to shoulder\n2. Ear to shoulder\n3. Grid snap")
+        self.assertEqual(
+            code_listing(resolved.steps),
+            "head.move(roll=15)\nhead.move(roll=15)\nhead.move(pitch=20, yaw=20)",
+        )
 
     def test_listing_comes_from_the_registry_and_is_not_evaluated(self):
         import builtins
@@ -208,10 +253,13 @@ class SequenceTests(unittest.TestCase):
         result = run_frame(cv2.cvtColor(_stack([11, 15]), cv2.COLOR_GRAY2BGR), motion, on_update)
         self.assertEqual(result.state, AppState.READY)
         self.assertEqual(result.message, "Moo danced that stack.")
-        self.assertEqual(motion.performed, ["look_right", "body_twist_left"])
+        self.assertEqual(motion.performed, ["head_tilt_roll", "jackson_square"])
         self.assertTrue(all("(" not in key for key in motion.performed))
         self.assertEqual(motion.celebrations, 0)
-        self.assertEqual(code_listing(result.steps), "head.turn_right()\nbody.turn_left()")
+        self.assertEqual(
+            code_listing(result.steps),
+            "head.move(roll=15)\nhead.move(roll=-6.9, y=0.035, z=0.015)",
+        )
         self.assertEqual(seen[0][0], AppState.SCANNING)
         self.assertLess(
             [item[0] for item in seen].index(AppState.SHOWING_SEQUENCE),
@@ -227,7 +275,7 @@ class SequenceTests(unittest.TestCase):
         motion = RecordingMotion(fail_on=1)
         result = perform_sequence(Analysis(True, "", steps, (), None), motion)
         self.assertEqual(result.state, AppState.ERROR)
-        self.assertEqual(motion.performed, ["look_left"])
+        self.assertEqual(motion.performed, ["head_tilt_roll"])
         self.assertEqual(motion.celebrations, 0)
 
     def test_scan_button_policy(self):
@@ -426,6 +474,7 @@ class ConnectionTests(unittest.TestCase):
             "motion.py",
             "game.py",
             "audio.py",
+            "previews.py",
             "__main__.py",
         )
         for name in runtime:
@@ -453,7 +502,7 @@ class GuiTests(unittest.TestCase):
             "",
             False,
         )
-        self.assertEqual(image.shape[1], 960)
+        self.assertEqual(image.shape[1], 1280)
         self.assertEqual(image.shape[2], 3)
         x0, y0, x1, y1 = button
         self.assertGreater(y1, y0)
@@ -496,13 +545,13 @@ class GuiTests(unittest.TestCase):
         app.mainloop()
 
         self.assertEqual(app.state, AppState.READY)
-        self.assertEqual(app.snapshot["message"], "Moo danced that stack.")
-        self.assertEqual(motion.performed, ["look_left", "nod"])
+        self.assertEqual(app.snapshot["message"], "Played from the top block down.")
+        self.assertEqual(motion.performed, ["head_tilt_roll", "grid_snap"])
         self.assertEqual(motion.celebrations, 0)
-        self.assertIn("Look left", app.snapshot["program"])
-        self.assertIn("head.turn_left()", app.snapshot["program"])
-        self.assertIn("head.nod()", app.snapshot["program"])
-        self.assertIn("look_left", app.snapshot["recorded"])
+        self.assertIn("Grid snap", app.snapshot["program"])
+        self.assertIn("head.move(pitch=20, yaw=20)", app.snapshot["program"])
+        self.assertIn("head.move(roll=15)", app.snapshot["program"])
+        self.assertIn("grid_snap", app.snapshot["recorded"])
         self.assertEqual(app.snapshot["button"], "normal")
         names = [state for state in app.state_log]
         self.assertLess(names.index(AppState.SCANNING), names.index(AppState.SHOWING_SEQUENCE))
@@ -510,76 +559,166 @@ class GuiTests(unittest.TestCase):
         self.assertEqual(names[-1], AppState.READY)
 
 
-class DiscoMooTests(unittest.TestCase):
+class TaskTests(unittest.TestCase):
     def _steps(self, *keys: str) -> tuple:
         return tuple(BY_KEY[key] for key in keys)
 
-    def test_dance1_encouraging_hint_matches_the_script(self):
+    def test_task0_accepts_any_order(self):
         session = Session()
-        session.press("]")
-        plan = session.plan(self._steps("nod", "look_right", "wiggle_antennas"))
-        self.assertEqual(plan.ending, "oops")
-        self.assertFalse(plan.matched)
-        self.assertEqual(plan.marks, ("match", "wrong", "match"))
-        self.assertEqual(
-            plan.message,
-            "So close! Step 2 is different. Moo looked somewhere after nodding. Which way?",
-        )
+        self.assertEqual(session.part.key, "task0")
+        plan = session.plan(self._steps("grid_snap", "pendulum_swing"))
+        self.assertIsNone(plan.matched)
+        self.assertEqual(plan.ending, "none")
+        self.assertEqual(plan.message, "Played from the top block down.")
 
-    def test_dance1_neutral_notice_names_only_the_step(self):
+    def test_task1_compares_the_five_move_target(self):
         session = Session()
-        session.press("]")
+        session.press("1")
+        target = (
+            "head_tilt_roll",
+            "grid_snap",
+            "jackson_square",
+            "pendulum_swing",
+            "side_peekaboo",
+        )
+        self.assertEqual(session.part.target, target)
+        wrong = session.plan(
+            self._steps("head_tilt_roll", "pendulum_swing", "jackson_square", "grid_snap", "side_peekaboo")
+        )
+        self.assertEqual(wrong.ending, "oops")
+        self.assertFalse(wrong.matched)
+        self.assertEqual(wrong.marks, ("match", "wrong", "match", "wrong", "match"))
+        self.assertIn("Step 2", wrong.message)
         session.press("h")
-        plan = session.plan(self._steps("nod", "look_right", "wiggle_antennas"))
-        self.assertEqual(plan.message, "Step 2 does not match the dance.")
-
-    def test_dance1_match_rewards_and_dance2_step_four_hint(self):
-        session = Session()
-        session.press("]")
-        match = session.plan(self._steps("nod", "look_left", "wiggle_antennas"))
-        self.assertEqual(match.ending, "reward")
-        self.assertEqual(match.message, "Dance 1 complete!")
-        session.press("]")
-        wrong = session.plan(self._steps("look_up", "body_twist_right", "tilt_left", "nod", "bounce"))
-        self.assertEqual(
-            wrong.message,
-            "Steps 1 to 3 are perfect! Step 4 is different. Did Moo nod or shake its head?",
+        neutral = session.plan(
+            self._steps("head_tilt_roll", "pendulum_swing", "jackson_square", "grid_snap", "side_peekaboo")
         )
-        final = session.plan(self._steps("look_up", "body_twist_right", "tilt_left", "shake_head", "bounce"))
-        self.assertEqual(final.ending, "final")
+        self.assertEqual(
+            neutral.message,
+            "That's not the right order. Step 2 does not match the dance. Scan again to try.",
+        )
+        self.assertIn("Scan again to try.", wrong.message)
+        match = session.plan(self._steps(*target))
+        self.assertTrue(match.matched)
+        self.assertEqual(match.message, "Task 1 complete! That is the right order.")
 
-    def test_emotion_accepts_up_to_four_and_the_second_success_is_final(self):
+    def test_task2_snippet_matches_the_registry(self):
         session = Session()
         session.press("2")
-        session.press("]")
-        session.press("]")
-        self.assertEqual(session.part.key, "emotion")
-        blocked = session.plan(self._steps("nod", "bounce", "look_up", "tilt_left", "shake_head"))
-        self.assertTrue(blocked.blocked)
-        self.assertEqual(blocked.ending, "none")
-        first = session.plan(self._steps("bounce", "wiggle_antennas"))
-        self.assertEqual(first.ending, "reward")
-        self.assertTrue(first.matched)
-        session.record(first, self._steps("bounce", "wiggle_antennas"), True)
-        second = session.plan(self._steps("look_down", "tilt_left"))
-        self.assertEqual(second.ending, "final")
+        self.assertEqual(
+            session.part.snippet,
+            "head.move(roll=15)\n"
+            "head.move(pitch=20, yaw=20)\n"
+            "head.move(roll=-6.9, y=0.035, z=0.015)\n"
+            "head.move(roll=-25)\n"
+            "head.move(pitch=20, y=0.015, z=-0.020)",
+        )
+        self.assertEqual(
+            tuple(step.syntax for step in session.part.actions),
+            tuple(session.part.snippet.splitlines()),
+        )
+        self.assertEqual(session.part.target, session.parts[1].target)
 
     def test_replay_stops_after_three_shows(self):
         session = Session()
-        session.press("]")
+        session.press("1")
         self.assertIsNone(session.begin_demo())
         self.assertIsNone(session.begin_demo())
         self.assertIsNone(session.begin_demo())
         self.assertEqual(session.begin_demo(), "Moo already showed this dance 3 times.")
 
-    def test_memory_target_is_the_four_move_dance(self):
-        session = Session()
-        session.press("2")
-        session.press("]")
-        self.assertEqual(
-            session.part.target,
-            ("look_left", "nod", "body_twist_right", "wiggle_antennas"),
+    def test_uploaded_tracks_are_used_and_a_missing_file_is_named(self):
+        from reachy_lego.audio import MUSIC_DIR, TASK_TRACKS, missing_music_message, task_track
+
+        for key, (name, limit) in TASK_TRACKS.items():
+            path, found_limit = task_track(key)
+            self.assertEqual(path, MUSIC_DIR / name)
+            self.assertTrue(path.is_file(), name)
+            self.assertEqual(found_limit, limit)
+            self.assertEqual(missing_music_message(key), "")
+        with patch("reachy_lego.audio.MUSIC_DIR", Path("/tmp/no-such-music-library")):
+            message = missing_music_message("task0")
+        self.assertIn("Bee Gees - Stayin' Alive - KidCutUp Club Edit.mp3", message)
+
+    def test_each_task_plays_one_minute_and_the_steps_are_buttons(self):
+        import time
+
+        from reachy_lego.audio import bind_speaker, play_task_music, playback, stop_task_music
+        from reachy_lego.gui import compose_view, step_boxes
+
+        played: list[str] = []
+        bind_speaker(lambda path: played.append(path), lambda: None)
+        try:
+            with patch("reachy_lego.audio._minute_clip", side_effect=lambda _key, path: path):
+                note = play_task_music("task1")
+                self.assertEqual(note, "")
+                deadline = time.monotonic() + 2
+                state = playback()
+                while time.monotonic() < deadline and not state.active:
+                    time.sleep(0.02)
+                    state = playback()
+            self.assertTrue(played)
+            state = playback()
+            self.assertEqual(state.part_key, "task1")
+            self.assertEqual(state.title, "I'm Every Woman")
+            self.assertEqual(state.artist, "Chaka Khan")
+            self.assertEqual(state.duration, 60.0)
+            self.assertTrue(state.active)
+        finally:
+            stop_task_music()
+            bind_speaker(None, None)
+        compose_view(AppState.READY, "", "Task 1 · Reverse · Encouraging", None, (), None, "", True)
+        self.assertEqual([index for index, _box in step_boxes()], [0, 1, 2])
+        from reachy_lego.gui import player_boxes
+
+        self.assertEqual([action for action, _box in player_boxes()], ["mute", "play", "replay"])
+
+    def test_player_can_pause_replay_and_mute(self):
+        import time
+
+        from reachy_lego.audio import (
+            bind_speaker,
+            bind_volume,
+            control_player,
+            play_task_music,
+            playback,
+            stop_task_music,
         )
+
+        played: list[str] = []
+        stopped: list[str] = []
+        volumes: list[int] = []
+        bind_speaker(lambda path: played.append(path), lambda: stopped.append("stop"))
+        bind_volume(lambda level: volumes.append(level), lambda: 55)
+        try:
+            with patch("reachy_lego.audio._minute_clip", side_effect=lambda _key, path: path):
+                play_task_music("task0")
+                deadline = time.monotonic() + 2
+                while time.monotonic() < deadline and not playback().active:
+                    time.sleep(0.02)
+                self.assertTrue(playback().active)
+                control_player("play")
+                self.assertTrue(playback().paused)
+                self.assertFalse(playback().active)
+                self.assertTrue(stopped)
+                played.clear()
+                control_player("replay")
+                deadline = time.monotonic() + 2
+                while time.monotonic() < deadline and not playback().active:
+                    time.sleep(0.02)
+                self.assertTrue(played)
+                self.assertFalse(playback().paused)
+                control_player("mute")
+                self.assertEqual(volumes, [0])
+                self.assertTrue(playback().muted)
+                self.assertTrue(playback().active)
+                control_player("mute")
+                self.assertEqual(volumes, [0, 55])
+                self.assertFalse(playback().muted)
+        finally:
+            stop_task_music()
+            bind_speaker(None, None)
+            bind_volume(None, None)
 
 
 def _load_sdk_pose_helpers():
