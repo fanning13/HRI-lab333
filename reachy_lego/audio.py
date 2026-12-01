@@ -1,7 +1,7 @@
 """Play each task's song on the Reachy Mini speaker.
 
-The files in ``reachy_lego/music`` stay as they are. Playback uses the
-first minute only. Voice clips in ``reachy_lego/audio/`` still play on
+The files in ``reachy_lego/music`` stay as they are. Each task plays one
+section of its track. Voice clips in ``reachy_lego/audio/`` still play on
 the laptop. The scanner does not download music.
 """
 
@@ -20,12 +20,18 @@ from pathlib import Path
 AUDIO_DIR = Path(__file__).resolve().parent / "audio"
 MUSIC_DIR = Path(__file__).resolve().parent / "music"
 
-# One minute of each track. The files in reachy_lego/music are not edited.
-CLIP_SECONDS = 60.0
+# Start and length, in seconds, cut from each file. The files themselves are not edited.
+# Task 0 is 1:17–1:47, Task 1 is 1:05–1:20, Task 2 is 0:30–1:00.
+TRACK_SPAN = {
+    "task0": (77.0, 30.0),
+    "task1": (65.0, 15.0),
+    "task2": (30.0, 30.0),
+}
+CLIP_SECONDS = 30.0
 TASK_TRACKS = {
-    "task0": ("Bee Gees - Stayin' Alive - KidCutUp Club Edit.mp3", CLIP_SECONDS),
-    "task1": ("Chaka Khan - I'm Every Woman - Party Pupils Remix.mp3", CLIP_SECONDS),
-    "task2": ("Lipps, Inc. - Funkytown - Carlos Fas & Vicente Fas 2020 Remix (Short Edit).mp3", CLIP_SECONDS),
+    "task0": ("Bee Gees - Stayin' Alive - KidCutUp Club Edit.mp3", TRACK_SPAN["task0"][1]),
+    "task1": ("Chaka Khan - I'm Every Woman - Party Pupils Remix.mp3", TRACK_SPAN["task1"][1]),
+    "task2": ("Lipps, Inc. - Funkytown - Carlos Fas & Vicente Fas 2020 Remix (Short Edit).mp3", TRACK_SPAN["task2"][1]),
 }
 TRACK_LABELS = {
     "task0": ("Stayin' Alive", "Bee Gees"),
@@ -199,7 +205,7 @@ def playback() -> Playback:
 
 
 def tick_music() -> None:
-    """Stop the speaker when the minute is over. The bar stays full."""
+    """Stop the speaker when this task's section is over. The bar stays full."""
     with _LOCK:
         head = _HEAD
         generation = head.generation
@@ -235,18 +241,34 @@ def _ffmpeg() -> str | None:
 
 
 def _minute_clip(part_key: str, source: Path) -> Path:
-    """Return a one-minute copy. The file in ``music/`` is not changed."""
+    """Return this task's section. The file in ``music/`` is not changed."""
     ffmpeg = _ffmpeg()
+    start, duration = TRACK_SPAN.get(part_key, (0.0, CLIP_SECONDS))
     if ffmpeg is None:
         return source
     folder = Path(tempfile.gettempdir()) / "disco-moo-music"
     folder.mkdir(parents=True, exist_ok=True)
-    dest = folder / f"{part_key}.mp3"
+    dest = folder / f"{part_key}-{int(start)}-{int(duration)}.mp3"
     if dest.is_file() and dest.stat().st_mtime >= source.stat().st_mtime and dest.stat().st_size > 0:
         return dest
     try:
         subprocess.run(
-            [ffmpeg, "-y", "-i", str(source), "-t", str(int(CLIP_SECONDS)), "-vn", "-c:a", "copy", str(dest)],
+            [
+                ffmpeg,
+                "-y",
+                "-i",
+                str(source),
+                "-ss",
+                f"{start:.2f}",
+                "-t",
+                f"{duration:.2f}",
+                "-vn",
+                "-c:a",
+                "libmp3lame",
+                "-b:a",
+                "192k",
+                str(dest),
+            ],
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
             check=True,
@@ -259,10 +281,10 @@ def _minute_clip(part_key: str, source: Path) -> Path:
 
 
 def _slice_clip(part_key: str, source: Path, start: float, length: float) -> Path:
-    """Return the part of the song that remains after Pause. The original is not changed."""
+    """Return the rest of an already cut section after Pause."""
     ffmpeg = _ffmpeg()
     if ffmpeg is None or start <= 0.25:
-        return _minute_clip(part_key, source)
+        return source
     folder = Path(tempfile.gettempdir()) / "disco-moo-music"
     folder.mkdir(parents=True, exist_ok=True)
     dest = folder / f"{part_key}-from-{int(start)}.mp3"
@@ -287,9 +309,9 @@ def _slice_clip(part_key: str, source: Path, start: float, length: float) -> Pat
             check=True,
         )
     except (OSError, subprocess.CalledProcessError):
-        return _minute_clip(part_key, source)
+        return source
     if not dest.is_file() or dest.stat().st_size == 0:
-        return _minute_clip(part_key, source)
+        return source
     return dest
 
 
@@ -364,10 +386,11 @@ def _begin(part_key: str, offset: float) -> str:
 
     def worker() -> None:
         try:
+            section = _minute_clip(part_key, path)
             if offset > 0.25:
-                clip = _slice_clip(part_key, path, offset, duration - offset)
+                clip = _slice_clip(part_key, section, offset, duration - offset)
             else:
-                clip = _minute_clip(part_key, path)
+                clip = section
         except Exception as exc:
             with _LOCK:
                 if _HEAD.generation == generation:
@@ -406,7 +429,7 @@ def _begin(part_key: str, offset: float) -> str:
 
 
 def play_task_music(part_key: str) -> str:
-    """Play one minute of this task's track on the Reachy speaker."""
+    """Play this task's section from the start on the Reachy speaker."""
     return _begin(part_key, 0.0)
 
 
@@ -460,7 +483,7 @@ def toggle_playback() -> None:
 
 
 def replay_task_music() -> str:
-    """Start the current task's minute over."""
+    """Start the current task's section over."""
     part = playback().part_key or "task0"
     return play_task_music(part)
 

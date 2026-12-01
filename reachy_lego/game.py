@@ -33,9 +33,24 @@ _GERUND = {
     "side_peekaboo": "playing peekaboo",
 }
 
-# Task 1 and Task 2 use this order. The top block in the stack is step 1.
-# Either marker ID for a move counts, because both share the action key.
-TASK_TARGET = (
+# The top block in the stack is step 1. Either marker of a pair counts.
+# Lengths follow the move videos: 1.88s for the short moves, 5.04s for
+# Rectangle and Peekaboo. Task 1 lasts about 16s. Task 2 lasts about 31s.
+TASK1_TARGET = (
+    "grid_snap",
+    "head_tilt_roll",
+    "jackson_square",
+    "head_tilt_roll",
+    "grid_snap",
+    "pendulum_swing",
+    "head_tilt_roll",
+)
+TASK2_TARGET = (
+    "head_tilt_roll",
+    "grid_snap",
+    "jackson_square",
+    "pendulum_swing",
+    "side_peekaboo",
     "head_tilt_roll",
     "grid_snap",
     "jackson_square",
@@ -84,7 +99,7 @@ TASKS: tuple[Part, ...] = (
     Part(
         "task1",
         "Watch Reachy perform some moves. Then build the same sequence with your blocks and scan it. Check the order before you run it!",
-        TASK_TARGET,
+        TASK1_TARGET,
         True,
         None,
         False,
@@ -92,7 +107,7 @@ TASKS: tuple[Part, ...] = (
     Part(
         "task2",
         "Watch Reachy perform some moves. Then build the same sequence with your blocks and scan it. Check the order before you run it!",
-        TASK_TARGET,
+        TASK2_TARGET,
         True,
         None,
         False,

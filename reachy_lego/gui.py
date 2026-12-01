@@ -18,7 +18,7 @@ import numpy as np
 from reachy_lego.block_library import BY_KEY, MOVES, BlockAction, marker_ids_for
 from reachy_lego.previews import PreviewPlayer
 from reachy_lego.frames import fit_frame
-from reachy_lego.game import TASK_TARGET, Session
+from reachy_lego.game import TASK2_TARGET, Session
 from reachy_lego.runner import (
     AppState,
     RunUpdate,
@@ -506,30 +506,42 @@ def compose_view(
         return _compose_basic(
             state, message, mode, frame, steps, current, recorded, scan_enabled, marks, hide_names
         )
-    return _compose_stage(
-        Image,
-        ImageDraw,
-        state,
-        message,
-        mode,
-        frame,
-        steps,
-        current,
-        recorded,
-        scan_enabled,
-        marks,
-        hide_names,
-        preview_frame,
-        preview_label,
-        preview_note,
-        preview_index,
-        executing_key,
-        snippet,
-        preview_description,
-        preview_code,
-        preview_note_sample,
-        show_move_ids,
-    )
+    key = _view_key(state, message, mode, steps, current, scan_enabled, marks, hide_names)
+    cached = _VIEW_CACHE.get(key)
+    if cached is None:
+        image, button = _compose_stage(
+            Image,
+            ImageDraw,
+            state,
+            message,
+            mode,
+            None,
+            steps,
+            current,
+            recorded,
+            scan_enabled,
+            marks,
+            hide_names,
+            preview_frame,
+            preview_label,
+            preview_note,
+            preview_index,
+            executing_key,
+            snippet,
+            preview_description,
+            preview_code,
+            preview_note_sample,
+            show_move_ids,
+        )
+        _VIEW_CACHE.clear()
+        _VIEW_CACHE[key] = (image, button)
+        cached = _VIEW_CACHE[key]
+    image = cached[0].copy()
+    if frame is not None:
+        _blit_camera(image, frame)
+        _stamp_ready(image, state)
+    _blit_videos(image, mode)
+    return image, cached[1]
 
 
 def _compose_stage(
@@ -569,6 +581,237 @@ def _compose_stage(
         hide_names,
         marks,
     )
+
+
+_VIEW_CACHE: dict = {}
+_CAMERA_MASKS: dict = {}
+_READY_STAMPS: dict = {}
+
+
+def _view_key(state, message, mode, steps, current, scan_enabled, marks, hide_names):
+    """Identity of everything on screen except the live camera pixels."""
+    from reachy_lego.audio import playback
+
+    play = playback()
+    return (
+        getattr(state, "value", str(state)),
+        message,
+        mode,
+        bool(scan_enabled),
+        tuple(getattr(step, "marker_id", index) for index, step in enumerate(steps)),
+        current,
+        tuple(marks),
+        bool(hide_names),
+        play.part_key,
+        bool(play.muted),
+        bool(play.paused),
+        bool(play.active),
+        play.note,
+        int(play.elapsed * 4),
+        VIEW_W,
+        VIEW_H,
+        _SCROLL_NUDGE,
+    )
+
+
+_VIDEO_SLOTS: list[tuple[str, tuple[int, int, int, int]]] = []
+_SEQUENCE_BOX: tuple[int, int, int, int] | None = None
+_PROGRAM_VIEW: tuple[int, int, int, int] | None = None
+_CAMERA_BOX: tuple[int, int, int, int] | None = None
+_CAMERA_INNER: tuple[int, int, int, int] | None = None
+_SCROLL_NUDGE = 0
+
+
+def program_view() -> tuple[int, int, int, int] | None:
+    """The scrolling area of Moo's Program, in window pixels."""
+    return _PROGRAM_VIEW
+
+
+def reset_program_scroll() -> None:
+    """Follow the step Reachy is running."""
+    global _SCROLL_NUDGE
+    _SCROLL_NUDGE = 0
+
+
+def scroll_program(direction: int) -> None:
+    """Move the program list. Positive direction shows later steps."""
+    global _SCROLL_NUDGE
+    _SCROLL_NUDGE += int(direction) * max(24, _px(72))
+
+
+def program_scroll(count: int, current, viewport: int, card_h: int, gap: int, nudge: int = 0) -> int:
+    """Pixel offset that keeps the running step on screen."""
+    if count <= 0 or viewport <= 0 or card_h <= 0:
+        return 0
+    stride = card_h + gap
+    content = count * card_h + max(0, count - 1) * gap
+    max_offset = max(0, content - viewport)
+    if current is None:
+        base = 0
+    else:
+        index = max(0, min(int(current), count - 1))
+        card_top = index * stride
+        card_bottom = card_top + card_h
+        base = max(0, card_top - gap)
+        if card_bottom - base > viewport:
+            base = card_bottom - viewport
+        if card_top < base:
+            base = card_top
+    return max(0, min(int(base + nudge), max_offset))
+
+
+def screen_size() -> tuple[int, int]:
+    """Visible size of the main display, so the window can fill a monitor."""
+    try:
+        from AppKit import NSScreen
+
+        visible = NSScreen.mainScreen().visibleFrame()
+        width = int(visible.size.width)
+        height = int(visible.size.height)
+        if width >= 640 and height >= 480:
+            return width, height
+    except Exception:
+        pass
+    return 1280, 800
+
+
+def set_view_size(width: int, height: int) -> None:
+    """Redraw the scanner at a new window size."""
+    global VIEW_W, VIEW_H
+    width = max(960, int(width))
+    height = max(640, int(height))
+    if abs(width - VIEW_W) < 8 and abs(height - VIEW_H) < 8:
+        return
+    VIEW_W = width
+    VIEW_H = height
+    _VIEW_CACHE.clear()
+    _CAMERA_MASKS.clear()
+    _READY_STAMPS.clear()
+
+
+def _camera_inner() -> tuple[int, int, int, int]:
+    if _CAMERA_INNER is not None:
+        return _CAMERA_INNER
+    cam = _CAMERA_BOX or (_px(34), _px(67), _px(822), min(VIEW_H - _px(24), _px(960)))
+    return (cam[0] + _px(12), cam[1] + _px(12), cam[2] - _px(12), cam[3] - _px(86))
+
+
+def _round_mask(width: int, height: int, radius: int):
+    key = (width, height, radius)
+    cached = _CAMERA_MASKS.get(key)
+    if cached is not None:
+        return cached
+    mask = np.zeros((height, width), np.uint8)
+    radius = max(1, min(radius, width // 2, height // 2))
+    cv2.rectangle(mask, (radius, 0), (width - radius - 1, height - 1), 255, -1)
+    cv2.rectangle(mask, (0, radius), (width - 1, height - radius - 1), 255, -1)
+    cv2.circle(mask, (radius, radius), radius, 255, -1)
+    cv2.circle(mask, (width - radius - 1, radius), radius, 255, -1)
+    cv2.circle(mask, (radius, height - radius - 1), radius, 255, -1)
+    cv2.circle(mask, (width - radius - 1, height - radius - 1), radius, 255, -1)
+    _CAMERA_MASKS[key] = mask
+    return mask
+
+
+def _blit_camera(image, frame) -> None:
+    """Paste one camera frame into a window that was already drawn."""
+    x0, y0, x1, y1 = _camera_inner()
+    slot_w, slot_h = x1 - x0, y1 - y0
+    if slot_w < 2 or slot_h < 2 or frame is None:
+        return
+    shown = fit_frame(frame, slot_w, slot_h, fast=True)
+    if shown.ndim == 2:
+        shown = cv2.cvtColor(shown, cv2.COLOR_GRAY2BGR)
+    frame_h, frame_w = shown.shape[:2]
+    frame_h, frame_w = min(frame_h, slot_h), min(frame_w, slot_w)
+    shown = shown[:frame_h, :frame_w]
+    left, top = x0, y0
+    mask = _round_mask(frame_w, frame_h, _px(14))
+    region = image[top : top + frame_h, left : left + frame_w]
+    background = cv2.bitwise_and(region, region, mask=cv2.bitwise_not(mask))
+    foreground = cv2.bitwise_and(shown, shown, mask=mask)
+    region[:] = cv2.add(background, foreground)
+
+
+def _paste_box(image, frame, box: tuple[int, int, int, int]) -> None:
+    """Fit one video frame into a rectangle on the window."""
+    x0, y0, x1, y1 = box
+    x0 = max(0, x0)
+    y0 = max(0, y0)
+    x1 = min(image.shape[1], x1)
+    y1 = min(image.shape[0], y1)
+    slot_w, slot_h = x1 - x0, y1 - y0
+    if slot_w < 2 or slot_h < 2 or frame is None:
+        return
+    shown = fit_frame(frame, slot_w, slot_h, fast=True)
+    if shown.ndim == 2:
+        shown = cv2.cvtColor(shown, cv2.COLOR_GRAY2BGR)
+    frame_h, frame_w = shown.shape[:2]
+    frame_h, frame_w = min(frame_h, slot_h), min(frame_w, slot_w)
+    shown = shown[:frame_h, :frame_w]
+    left = x0 + max(0, (slot_w - frame_w) // 2)
+    top = y0 + max(0, (slot_h - frame_h) // 2)
+    if top + frame_h > image.shape[0] or left + frame_w > image.shape[1]:
+        return
+    mask = _round_mask(frame_w, frame_h, max(4, _px(10)))
+    region = image[top : top + frame_h, left : left + frame_w]
+    background = cv2.bitwise_and(region, region, mask=cv2.bitwise_not(mask))
+    foreground = cv2.bitwise_and(shown, shown, mask=mask)
+    region[:] = cv2.add(background, foreground)
+
+
+def _blit_videos(image, mode: str) -> None:
+    """Draw the move videos on the cards, and the Task 1 dance with the music."""
+    from reachy_lego.audio import playback
+    from reachy_lego.films import move_film
+    from reachy_lego.game import TASK1_TARGET
+
+    frames = {}
+    for key, box in _VIDEO_SLOTS:
+        if key not in frames:
+            frames[key] = move_film.loop_frame(key)
+        _paste_box(image, frames[key], box)
+    if _task_index(mode) != 1 or _SEQUENCE_BOX is None:
+        return
+    play = playback()
+    elapsed = play.elapsed if play.part_key == "task1" else 0.0
+    playing = play.part_key == "task1" and play.active and not play.paused
+    _paste_box(image, move_film.sequence_frame(TASK1_TARGET, elapsed, playing), _SEQUENCE_BOX)
+
+
+def _stamp_ready(image, state) -> None:
+    """Put the status pill back on top of the live picture."""
+    word = _STATE_WORD.get(state, "Ready")
+    cam = _CAMERA_BOX or (_px(34), _px(67), _px(822), min(VIEW_H - _px(24), _px(960)))
+    x, y, bgr, mask = _ready_stamp(word, cam)
+    height, width = bgr.shape[:2]
+    region = image[y : y + height, x : x + width]
+    if region.shape[:2] != (height, width):
+        return
+    background = cv2.bitwise_and(region, region, mask=cv2.bitwise_not(mask))
+    foreground = cv2.bitwise_and(bgr, bgr, mask=mask)
+    region[:] = cv2.add(background, foreground)
+
+
+def _ready_stamp(word: str, cam: tuple[int, int, int, int]):
+    key = (word, cam, VIEW_W, VIEW_H)
+    cached = _READY_STAMPS.get(key)
+    if cached is not None:
+        return cached
+    from PIL import Image, ImageDraw
+
+    ready_w = int(_font(_px(24), "bold").getlength(word)) + _px(40)
+    ready_h = _px(49)
+    x = cam[2] - ready_w - _px(26)
+    y = cam[1] + _px(18)
+    pill = Image.new("RGBA", (ready_w, ready_h), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(pill)
+    draw.rounded_rectangle((0, 0, ready_w - 1, ready_h - 1), radius=_px(25), fill=(217, 217, 217, 255))
+    _centered(draw, word, (0, 0, ready_w, ready_h), _px(24), "bold", (0, 0, 0))
+    pixels = np.array(pill)
+    bgr = cv2.cvtColor(pixels[:, :, :3], cv2.COLOR_RGB2BGR)
+    _READY_STAMPS[key] = (x, y, bgr, pixels[:, :, 3])
+    return _READY_STAMPS[key]
 
 
 def _px(value: float) -> int:
@@ -621,11 +864,27 @@ def _compose_mockup(
     canvas = Image.new("RGB", (VIEW_W, VIEW_H), page)
     draw = ImageDraw.Draw(canvas)
     task_index = _task_index(mode)
+    global _CAMERA_BOX, _CAMERA_INNER, _VIDEO_SLOTS, _SEQUENCE_BOX, _PROGRAM_VIEW
+    _VIDEO_SLOTS = []
+    _SEQUENCE_BOX = None
+    _PROGRAM_VIEW = None
 
-    cam = (_px(34), _px(67), _px(822), _px(960))
+    margin = _px(28)
+    title = "DISCO MOOOOOOOOOO"
+    title_size = _px(54)
+    while title_size > _px(28) and _font(title_size, "bold").getlength(title) > VIEW_W - margin * 2:
+        title_size -= 2
+    title_y = _px(12)
+    _draw(draw, title, (margin, title_y), title_size, "bold", ink)
+    top = title_y + title_size + _px(16)
+    bottom = VIEW_H - margin
+    left_w = max(_px(480), int((VIEW_W - margin * 3) * 0.50))
+    cam = (margin, top, margin + left_w, max(top + _px(360), bottom))
+    _CAMERA_BOX = cam
     _shadow_card(draw, cam, _px(19), shadow)
     draw.rounded_rectangle(cam, radius=_px(19), outline=line, width=max(2, _px(2)))
-    inner = (cam[0] + _px(12), cam[1] + _px(12), cam[2] - _px(12), cam[3] - _px(70))
+    inner = (cam[0] + _px(12), cam[1] + _px(12), cam[2] - _px(12), cam[3] - _px(86))
+    _CAMERA_INNER = inner
     if frame is not None:
         shown_frame = fit_frame(frame, inner[2] - inner[0], inner[3] - inner[1])
         if shown_frame.ndim == 2:
@@ -637,18 +896,22 @@ def _compose_mockup(
 
     ready = _STATE_WORD.get(state, "Ready")
     ready_w = int(_font(_px(24), "bold").getlength(ready)) + _px(40)
-    ready_box = (cam[2] - ready_w - _px(26), cam[1] + _px(23), cam[2] - _px(26), cam[1] + _px(23) + _px(49))
+    ready_box = (cam[2] - ready_w - _px(26), cam[1] + _px(18), cam[2] - _px(26), cam[1] + _px(18) + _px(49))
     draw.rounded_rectangle(ready_box, radius=_px(25), fill=pill)
     _centered(draw, ready, ready_box, _px(24), "bold", ink)
 
-    button = (_px(55), _px(889), _px(801), _px(938))
+    button = (cam[0] + _px(21), cam[3] - _px(70), cam[2] - _px(21), cam[3] - _px(16))
     draw.rounded_rectangle(button, radius=_px(25), fill=pill)
     _centered(draw, "Scan" if scan_enabled else "Please wait", button, _px(24), "bold", ink if scan_enabled else muted)
-    _draw(draw, "DISCO MOOOOOOOOOO", (_px(34), _px(984)), _px(65), "bold", ink)
 
-    _stepper(draw, _px(885), _px(67), _px(976), task_index, ink, muted, line)
-    panel_x, panel_w = _px(885), _px(976)
-    cursor = _px(162)
+    panel_x = cam[2] + margin
+    panel_w = max(_px(280), VIEW_W - panel_x - margin)
+    _stepper(draw, panel_x, top, panel_w, task_index, ink, muted, line)
+    cursor = top + _px(56)
+    if task_index == 2:
+        task_limit = top + max(_px(260), int((bottom - top) * 0.42))
+    else:
+        task_limit = bottom - _px(240)
     cursor = _task_panel(
         Image,
         draw,
@@ -664,14 +927,16 @@ def _compose_mockup(
         shadow,
         code,
         hint,
+        task_limit,
     )
     _program_panel(
         Image,
         draw,
         canvas,
         panel_x,
-        cursor + _px(26),
+        min(cursor + _px(16), bottom - _px(160)),
         panel_w,
+        bottom,
         steps,
         current,
         message,
@@ -725,7 +990,8 @@ def _stepper(draw, x, y, width, task_index, ink, muted, line) -> None:
     _STEP_BOXES = boxes
 
 
-def _task_panel(Image, draw, canvas, x, y, width, task_index, ink, muted, line, card, shadow, code, hint) -> int:
+def _task_panel(Image, draw, canvas, x, y, width, task_index, ink, muted, line, card, shadow, code, hint, max_bottom: int) -> int:
+    global _SEQUENCE_BOX
     lines = {
         0: (
             "Make up your own dance!",
@@ -733,12 +999,12 @@ def _task_panel(Image, draw, canvas, x, y, width, task_index, ink, muted, line, 
             "Scan your program, then watch Reachy dance",
         ),
         1: (
-            "Watch Reachy perform some moves. Then build the same sequence with your blocks and scan it.",
-            "Check the order before you run it!",
+            "Watch the dance, then build the same sequence with your blocks.",
+            "Scan it to see if the order is right.",
         ),
         2: (
-            "Watch Reachy perform some moves. Then build the same sequence with your blocks and scan it.",
-            "Check the order before you run it!",
+            "Read the program, then build the same sequence with your blocks.",
+            "Scan it to see if the order is right.",
         ),
     }[task_index]
     body = _font(_px(22), "regular")
@@ -747,12 +1013,20 @@ def _task_panel(Image, draw, canvas, x, y, width, task_index, ink, muted, line, 
         wrapped.extend(_wrap_px(line_text, body, width - _px(42))[:3])
     lesson = _lesson_lines() if task_index == 2 else []
     music_h = _px(148)
-    if task_index == 0:
-        extra = music_h
-    elif task_index == 1:
-        extra = _px(210) + _px(16) + music_h
+    line_h = _px(16)
+    video_h = _px(240) if task_index == 1 else 0
+    chrome = _px(21) + _px(29) + _px(18) + len(wrapped) * _px(28) + _px(8) + music_h + _px(20)
+    room = max(_px(120), max_bottom - y - chrome)
+    if task_index == 1:
+        video_h = max(_px(120), min(video_h, room))
+        extra = video_h + _px(12) + music_h
+    elif task_index == 2:
+        fit = max(4, min(len(lesson), room // max(1, line_h)))
+        if fit < len(lesson):
+            lesson = lesson[: max(0, fit - 1)] + ["…"]
+        extra = _px(12) + len(lesson) * line_h + _px(16) + music_h
     else:
-        extra = _px(12) + len(lesson) * _px(16) + _px(16) + music_h
+        extra = music_h
     height = _px(21) + _px(29) + _px(18) + len(wrapped) * _px(28) + extra + _px(20)
     box = (x, y, x + width, y + height)
     _shadow_card(draw, box, _px(20), shadow)
@@ -764,15 +1038,14 @@ def _task_panel(Image, draw, canvas, x, y, width, task_index, ink, muted, line, 
         text_y += _px(28)
     text_y += _px(8)
     if task_index == 1:
-        _paste_robot(Image, canvas, x + _px(21), text_y, _px(110), "robot-task.png")
-        hint_y = text_y + _px(148)
-        _draw(draw, "Need a hint?", (x + _px(21), hint_y), _px(20), "semibold", hint)
-        _draw(draw, "Take a look at Reachy move library", (x + _px(21), hint_y + _px(26)), _px(18), "regular", hint)
-        text_y = hint_y + _px(58)
+        well = (x + _px(21), text_y, x + width - _px(21), text_y + video_h)
+        draw.rounded_rectangle(well, radius=_px(14), fill=(255, 255, 255))
+        _SEQUENCE_BOX = well
+        text_y += video_h + _px(12)
     elif task_index == 2:
         for row in lesson:
             _draw_mono(draw, row or " ", (x + _px(21), text_y), _px(14), code)
-            text_y += _px(16)
+            text_y += line_h
         text_y += _px(8)
     _music_bar(draw, x + _px(21), text_y, width - _px(42), task_index)
     return y + height
@@ -784,18 +1057,18 @@ def _clock(seconds: float) -> str:
 
 
 def _music_bar(draw, x, y, width, task_index: int) -> None:
-    """Black player: title, artist, waveform, and a bar that fills over one minute."""
-    from reachy_lego.audio import playback, track_label
+    """Black player: title, artist, waveform, and a bar that fills across this task's section."""
+    from reachy_lego.audio import TASK_TRACKS, playback, track_label
 
     state = playback()
     part_key = f"task{task_index}"
     title, artist = track_label(part_key)
-    duration = 60.0
+    duration = float(TASK_TRACKS.get(part_key, ("", 30.0))[1])
     elapsed = 0.0
     subtitle = artist
     if state.part_key == part_key:
         title = state.title or title
-        duration = state.duration or 60.0
+        duration = state.duration or duration
         elapsed = state.elapsed
         subtitle = state.note or state.artist or artist
     fraction = 0.0 if duration <= 0 else max(0.0, min(1.0, elapsed / duration))
@@ -874,6 +1147,7 @@ def _program_panel(
     x,
     y,
     width,
+    bottom,
     steps,
     current,
     message,
@@ -887,32 +1161,42 @@ def _program_panel(
     code,
     marks=(),
 ) -> None:
+    global _PROGRAM_VIEW, _VIDEO_SLOTS
+    bottom = max(bottom, y + _px(120))
     notice = _program_notice(message)
     notice_rows = _wrap_px(notice, _font(_px(16), "bold"), width - _px(42)) if notice else []
-    rows = list(steps[:3])
-    card_h = _px(150)
-    gap = _px(16)
-    body_h = _px(64) if not rows else len(rows) * (card_h + gap) + _px(8)
-    if notice_rows:
-        body_h += len(notice_rows) * _px(22) + _px(8)
-    height = _px(64) + body_h
-    box = (x, y, x + width, min(VIEW_H - _px(16), y + height))
+    box = (x, y, x + width, bottom)
     _shadow_card(draw, box, _px(20), shadow)
     draw.rounded_rectangle(box, radius=_px(20), fill=card, outline=line, width=1)
     _draw(draw, "Moo’s Program", (x + _px(21), y + _px(16)), _px(22), "bold", muted)
     cursor = y + _px(56)
     if notice_rows:
         color = _notice_color(notice, ink)
-        for row in notice_rows:
+        for row in notice_rows[:3]:
             _draw(draw, row, (x + _px(21), cursor), _px(16), "bold", color)
             cursor += _px(22)
         cursor += _px(8)
-    if not rows:
+    view_top = cursor
+    view_bottom = bottom - _px(14)
+    _PROGRAM_VIEW = (x + _px(12), view_top, x + width - _px(12), view_bottom)
+    if view_bottom - view_top < _px(40):
+        return
+    if not steps:
         _draw(draw, "Nothing yet, start assembling", (x + _px(21), cursor), _px(22), "regular", ink)
         return
-    robot_w, robot_h = _px(78), _px(96)
-    for index, step in enumerate(rows):
-        row_box = (x + _px(21), cursor, x + width - _px(21), cursor + card_h)
+    card_h = _px(156)
+    gap = _px(12)
+    viewport = view_bottom - view_top
+    scroll = program_scroll(len(steps), current, viewport, card_h, gap, _SCROLL_NUDGE)
+    card_w = width - _px(42)
+    video_w = min(_px(92), max(_px(64), card_w // 4))
+    text_w = card_w - video_w - _px(36)
+    from PIL import ImageDraw as PilDraw
+
+    for index, step in enumerate(steps):
+        row_y = view_top + index * (card_h + gap) - scroll
+        if row_y + card_h <= view_top or row_y >= view_bottom:
+            continue
         mark = marks[index] if index < len(marks) else ""
         if mark == "match":
             fill = (214, 240, 220)
@@ -922,26 +1206,52 @@ def _program_panel(
             fill = active_card
         else:
             fill = card
-        draw.rounded_rectangle(row_box, radius=_px(16), fill=fill, outline=line, width=1)
-        title = f"Step {index + 1}" if hide_names else step.action_key
-        _draw(draw, title, (row_box[0] + _px(16), row_box[1] + _px(12)), _px(15), "semibold", ink)
+        tile = Image.new("RGB", (card_w, card_h), fill)
+        tile_draw = PilDraw.Draw(tile)
+        tile_draw.rounded_rectangle((0, 0, card_w - 1, card_h - 1), radius=_px(16), fill=fill, outline=line, width=1)
+        title = f"Step {index + 1}" if hide_names else step.label
+        tile_draw_text = title
+        _draw(tile_draw, tile_draw_text, (_px(16), _px(12)), _px(15), "semibold", ink)
         tag = "Right" if mark == "match" else "Not this one" if mark in {"wrong", "extra"} else ""
         if tag:
             tag_color = (18, 122, 58) if mark == "match" else (176, 42, 42)
             tag_w = int(_font(_px(14), "bold").getlength(tag))
-            tag_x = row_box[2] - robot_w - _px(28) - tag_w
-            _draw(draw, tag, (tag_x, row_box[1] + _px(12)), _px(14), "bold", tag_color)
+            _draw(tile_draw, tag, (text_w - tag_w, _px(14)), _px(14), "bold", tag_color)
         if not hide_names:
-            _draw(draw, step.description, (row_box[0] + _px(16), row_box[1] + _px(36)), _px(14), "regular", ink)
-            code_y = row_box[1] + _px(64)
+            detail = _wrap_px(step.description, _font(_px(14), "regular"), text_w)[:1]
+            if detail:
+                _draw(tile_draw, detail[0], (_px(16), _px(38)), _px(14), "regular", ink)
+            code_y = _px(62)
             for row in _move_lines(step)[:3]:
-                _draw_mono(draw, row, (row_box[0] + _px(16), code_y), _px(13), code)
+                _draw_mono(tile_draw, row, (_px(16), code_y), _px(13), code)
                 code_y += _px(18)
-        _paste_robot(Image, canvas, row_box[2] - robot_w - _px(12), row_box[1] + _px(18), robot_w, "robot-card.png")
-        cursor += card_h + gap
-    extra = len(steps) - len(rows)
-    if extra > 0:
-        _draw(draw, f"+ {extra} more", (x + _px(21), cursor), _px(14), "regular", muted)
+        well = (card_w - video_w - _px(10), _px(12), card_w - _px(10), card_h - _px(12))
+        tile_draw.rounded_rectangle(well, radius=_px(10), fill=(255, 255, 255))
+        src_top = max(0, view_top - row_y)
+        src_bot = min(card_h, view_bottom - row_y)
+        piece = tile.crop((0, src_top, card_w, src_bot))
+        canvas.paste(piece, (x + _px(21), row_y + src_top))
+        slot_top = max(row_y + well[1], view_top)
+        slot_bot = min(row_y + well[3], view_bottom)
+        if slot_bot - slot_top > 8:
+            _VIDEO_SLOTS.append(
+                (
+                    step.action_key,
+                    (x + _px(21) + well[0], slot_top, x + _px(21) + well[2], slot_bot),
+                )
+            )
+    content = len(steps) * card_h + max(0, len(steps) - 1) * gap
+    if content > viewport:
+        thumb_h = max(_px(28), int(viewport * viewport / content))
+        span = max(1, viewport - thumb_h)
+        thumb_y = view_top + int(span * scroll / max(1, content - viewport))
+        track = (x + width - _px(16), view_top, x + width - _px(8), view_bottom)
+        draw.rounded_rectangle(track, radius=_px(4), fill=line)
+        draw.rounded_rectangle(
+            (track[0], thumb_y, track[2], min(view_bottom, thumb_y + thumb_h)),
+            radius=_px(4),
+            fill=muted,
+        )
 
 
 def _notice_color(text: str, ink) -> tuple[int, int, int]:
@@ -966,11 +1276,10 @@ def _program_notice(message: str) -> str:
 
 def _lesson_lines() -> list[str]:
     lines: list[str] = []
-    for index, key in enumerate(TASK_TARGET, start=1):
+    for index, key in enumerate(TASK2_TARGET, start=1):
         action = BY_KEY[key]
-        lines.append(f"# Block {index} — {action.label}")
+        lines.append(f"{index}. {action.label}")
         lines.extend(_move_lines(action))
-        lines.append("")
     return lines
 
 
@@ -1318,6 +1627,8 @@ class DrawnWindow:
         self._button = (0, 0, 0, 0)
         self._step_boxes: list[tuple[int, tuple[int, int, int, int]]] = []
         self._player_boxes: list[tuple[str, tuple[int, int, int, int]]] = []
+        self._program_view = None
+        self._scroll_step = None
         self._scan_click = False
         self._task_click: int | None = None
         self._player_click: str | None = None
@@ -1364,7 +1675,13 @@ class DrawnWindow:
 
         threading.Thread(target=runner, name="disco-moo", daemon=True).start()
 
-    def _on_mouse(self, event, x, y, _flags, _param) -> None:
+    def _on_mouse(self, event, x, y, flags, _param) -> None:
+        if event == cv2.EVENT_MOUSEWHEEL:
+            view = self._program_view
+            if view is not None and view[0] <= x < view[2] and view[1] <= y < view[3]:
+                delta = cv2.getMouseWheelDelta(flags) if hasattr(cv2, "getMouseWheelDelta") else 0
+                scroll_program(-1 if delta > 0 else 1)
+            return
         if event != cv2.EVENT_LBUTTONDOWN:
             return
         for action, (x0, y0, x1, y1) in self._player_boxes:
@@ -1479,7 +1796,10 @@ class DrawnWindow:
 
     def run(self) -> None:
         title = "Disco Moo"
-        cv2.namedWindow(title, cv2.WINDOW_AUTOSIZE)
+        cv2.namedWindow(title, cv2.WINDOW_NORMAL)
+        width, height = screen_size()
+        cv2.resizeWindow(title, width, height)
+        set_view_size(width, height)
         cv2.setMouseCallback(title, self._on_mouse)
         print(
             "Disco Moo is open. Click Task 0, Task 1, or Task 2, or press 0, 1, or 2. "
@@ -1494,6 +1814,9 @@ class DrawnWindow:
         try:
             while not self._closed:
                 self._drain()
+                if self._scroll_step != self._current:
+                    self._scroll_step = self._current
+                    reset_program_scroll()
                 tick_music()
                 if self._player_click is not None:
                     action = self._player_click
@@ -1540,8 +1863,15 @@ class DrawnWindow:
                 )
                 self._step_boxes = step_boxes()
                 self._player_boxes = player_boxes()
+                self._program_view = program_view()
                 cv2.imshow(title, image)
-                key = cv2.waitKey(30)
+                key = cv2.waitKey(1)
+                try:
+                    _origin_x, _origin_y, window_w, window_h = cv2.getWindowImageRect(title)
+                except cv2.error:
+                    window_w = window_h = 0
+                if window_w >= 640 and window_h >= 480:
+                    set_view_size(window_w, window_h)
                 if key != -1 and (key & 0xFF) in (27, ord("q")):
                     break
                 if key != -1 and (key & 0xFF) not in (255,):
@@ -1563,6 +1893,9 @@ class DrawnWindow:
                 pass
             cv2.destroyAllWindows()
             self.preview.close()
+            from reachy_lego.films import move_film
+
+            move_film.close()
             stop_task_music()
 
 

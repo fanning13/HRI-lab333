@@ -571,53 +571,65 @@ class TaskTests(unittest.TestCase):
         self.assertEqual(plan.ending, "none")
         self.assertEqual(plan.message, "Played from the top block down.")
 
-    def test_task1_compares_the_five_move_target(self):
+    def test_task1_compares_the_dance(self):
+        from reachy_lego.game import TASK1_TARGET
+
         session = Session()
         session.press("1")
-        target = (
-            "head_tilt_roll",
-            "grid_snap",
-            "jackson_square",
-            "pendulum_swing",
-            "side_peekaboo",
-        )
-        self.assertEqual(session.part.target, target)
-        wrong = session.plan(
-            self._steps("head_tilt_roll", "pendulum_swing", "jackson_square", "grid_snap", "side_peekaboo")
-        )
+        self.assertEqual(session.part.target, TASK1_TARGET)
+        swapped = list(TASK1_TARGET)
+        swapped[1], swapped[2] = swapped[2], swapped[1]
+        wrong = session.plan(self._steps(*swapped))
         self.assertEqual(wrong.ending, "oops")
         self.assertFalse(wrong.matched)
-        self.assertEqual(wrong.marks, ("match", "wrong", "match", "wrong", "match"))
+        self.assertEqual(wrong.marks[0], "match")
+        self.assertEqual(wrong.marks[1], "wrong")
         self.assertIn("Step 2", wrong.message)
         session.press("h")
-        neutral = session.plan(
-            self._steps("head_tilt_roll", "pendulum_swing", "jackson_square", "grid_snap", "side_peekaboo")
-        )
+        neutral = session.plan(self._steps(*swapped))
         self.assertEqual(
             neutral.message,
             "That's not the right order. Step 2 does not match the dance. Scan again to try.",
         )
         self.assertIn("Scan again to try.", wrong.message)
-        match = session.plan(self._steps(*target))
+        match = session.plan(self._steps(*TASK1_TARGET))
         self.assertTrue(match.matched)
         self.assertEqual(match.message, "Task 1 complete! That is the right order.")
 
     def test_task2_snippet_matches_the_registry(self):
+        from reachy_lego.game import TASK1_TARGET, TASK2_TARGET
+
         session = Session()
         session.press("2")
+        self.assertEqual(session.part.target, TASK2_TARGET)
+        self.assertNotEqual(session.part.target, TASK1_TARGET)
         self.assertEqual(
             session.part.snippet,
-            "head.move(roll=15)\n"
-            "head.move(pitch=20, yaw=20)\n"
-            "head.move(roll=-6.9, y=0.035, z=0.015)\n"
-            "head.move(roll=-25)\n"
-            "head.move(pitch=20, y=0.015, z=-0.020)",
+            "\n".join(BY_KEY[key].syntax for key in TASK2_TARGET),
         )
         self.assertEqual(
             tuple(step.syntax for step in session.part.actions),
             tuple(session.part.snippet.splitlines()),
         )
-        self.assertEqual(session.part.target, session.parts[1].target)
+
+    def test_dances_cover_their_tracks_and_the_list_follows_the_step(self):
+        from reachy_lego.audio import TRACK_SPAN
+        from reachy_lego.films import MOVE_SECONDS, place_on_timeline
+        from reachy_lego.game import TASK1_TARGET, TASK2_TARGET
+        from reachy_lego.gui import program_scroll
+
+        self.assertEqual(TRACK_SPAN["task0"], (77.0, 30.0))
+        self.assertEqual(TRACK_SPAN["task1"], (65.0, 15.0))
+        self.assertEqual(TRACK_SPAN["task2"], (30.0, 30.0))
+        self.assertGreaterEqual(sum(MOVE_SECONDS[key] for key in TASK1_TARGET), TRACK_SPAN["task1"][1])
+        self.assertGreaterEqual(sum(MOVE_SECONDS[key] for key in TASK2_TARGET), TRACK_SPAN["task2"][1])
+        self.assertEqual(place_on_timeline(TASK1_TARGET, MOVE_SECONDS, 0.0), (TASK1_TARGET[0], 0.0))
+        card, gap, view = 100, 10, 250
+        self.assertEqual(program_scroll(8, 0, view, card, gap), 0)
+        offset = program_scroll(8, 6, view, card, gap)
+        card_top = 6 * (card + gap)
+        self.assertLessEqual(offset, card_top)
+        self.assertGreaterEqual(offset + view, card_top + card)
 
     def test_replay_stops_after_three_shows(self):
         session = Session()
@@ -662,7 +674,7 @@ class TaskTests(unittest.TestCase):
             self.assertEqual(state.part_key, "task1")
             self.assertEqual(state.title, "I'm Every Woman")
             self.assertEqual(state.artist, "Chaka Khan")
-            self.assertEqual(state.duration, 60.0)
+            self.assertEqual(state.duration, 15.0)
             self.assertTrue(state.active)
         finally:
             stop_task_music()

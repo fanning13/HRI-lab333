@@ -8,14 +8,15 @@ import time
 import cv2
 
 
-def fit_frame(frame, max_w: int = 720, max_h: int = 420):
+def fit_frame(frame, max_w: int = 720, max_h: int = 420, *, fast: bool = False):
     """Shrink a frame for display, keeping the aspect ratio."""
     height, width = frame.shape[:2]
     scale = min(max_w / float(width), max_h / float(height), 1.0)
     if scale >= 0.999:
         return frame
     size = (max(1, int(round(width * scale))), max(1, int(round(height * scale))))
-    return cv2.resize(frame, size, interpolation=cv2.INTER_AREA)
+    interpolation = cv2.INTER_LINEAR if fast else cv2.INTER_AREA
+    return cv2.resize(frame, size, interpolation=interpolation)
 
 
 def load_image(path: str):
@@ -120,7 +121,8 @@ class _LiveFrames:
     def _store(self, frame, error: str | None) -> None:
         with self._lock:
             if frame is not None:
-                self._latest = frame
+                # Own the pixels. The camera buffer is reused on the next grab.
+                self._latest = frame.copy()
                 self._error = None
             elif error:
                 self._error = error
@@ -146,7 +148,8 @@ class ReachyFrames(_LiveFrames):
                 continue
             if frame is not None:
                 self._store(frame, None)
-            self._stop.wait(0.05)
+                continue
+            self._stop.wait(0.01)
 
 
 class WebcamFrames(_LiveFrames):
@@ -182,4 +185,4 @@ class WebcamFrames(_LiveFrames):
                 self._store(frame, None)
             else:
                 self._store(None, "The webcam did not return a frame.")
-            self._stop.wait(0.03)
+                self._stop.wait(0.02)
