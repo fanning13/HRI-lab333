@@ -611,6 +611,7 @@ def _view_key(state, message, mode, steps, current, scan_enabled, marks, hide_na
         VIEW_W,
         VIEW_H,
         _SCROLL_NUDGE,
+        _LESSON_NUDGE,
     )
 
 
@@ -620,6 +621,12 @@ _PROGRAM_VIEW: tuple[int, int, int, int] | None = None
 _CAMERA_BOX: tuple[int, int, int, int] | None = None
 _CAMERA_INNER: tuple[int, int, int, int] | None = None
 _SCROLL_NUDGE = 0
+_LESSON_VIEW: tuple[int, int, int, int] | None = None
+_LESSON_NUDGE = 0
+_POINTER = (0, 0)
+_BARS: list[dict] = []
+_NATIVE_WHEEL = False
+_WHEEL_LEFT = {"lesson": 0.0, "program": 0.0}
 
 
 def program_view() -> tuple[int, int, int, int] | None:
@@ -633,10 +640,127 @@ def reset_program_scroll() -> None:
     _SCROLL_NUDGE = 0
 
 
+def lesson_view() -> tuple[int, int, int, int] | None:
+    """The task description area, in window pixels."""
+    return _LESSON_VIEW
+
+
+def note_pointer(x: int, y: int) -> None:
+    """Remember the cursor in image pixels. A Mac scroll event does not carry it."""
+    global _POINTER
+    _POINTER = (int(x), int(y))
+
+
+def wheel_delta(dx: float, dy: float) -> float:
+    """Points to move a list. Positive shows later lines, including a sideways swipe."""
+    dominant = dy if abs(dy) >= abs(dx) else dx
+    return -float(dominant)
+
+
+def scrollbars() -> list[dict]:
+    """Scrollbar tracks drawn in the latest frame."""
+    return list(_BARS)
+
+
+def _bar_for(kind: str) -> dict | None:
+    for bar in _BARS:
+        if bar["kind"] == kind:
+            return bar
+    return None
+
+
+def scroll_pixels(kind: str, pixels: int) -> None:
+    """Move one list by a number of pixels. Positive shows later content."""
+    global _LESSON_NUDGE, _SCROLL_NUDGE
+    if not pixels:
+        return
+    bar = _bar_for(kind)
+    if kind == "lesson":
+        if bar is None:
+            _LESSON_NUDGE = max(0, _LESSON_NUDGE + int(pixels))
+            return
+        cap = max(0, bar["content"] - bar["viewport"])
+        _LESSON_NUDGE = max(0, min(cap, _LESSON_NUDGE + int(pixels)))
+        return
+    if bar is None:
+        _SCROLL_NUDGE += int(pixels)
+        return
+    base = program_scroll(bar["count"], bar["current"], bar["viewport"], bar["card_h"], bar["gap"], 0)
+    cap = max(0, bar["content"] - bar["viewport"])
+    shown = max(0, min(cap, base + _SCROLL_NUDGE + int(pixels)))
+    _SCROLL_NUDGE = shown - base
+
+
+def set_scroll_offset(kind: str, offset: int) -> None:
+    """Place a list at an absolute pixel offset."""
+    global _LESSON_NUDGE, _SCROLL_NUDGE
+    bar = _bar_for(kind)
+    offset = max(0, int(offset))
+    if kind == "lesson":
+        cap = offset if bar is None else max(0, bar["content"] - bar["viewport"])
+        _LESSON_NUDGE = min(offset, cap)
+        return
+    if bar is None:
+        _SCROLL_NUDGE = offset
+        return
+    base = program_scroll(bar["count"], bar["current"], bar["viewport"], bar["card_h"], bar["gap"], 0)
+    cap = max(0, bar["content"] - bar["viewport"])
+    _SCROLL_NUDGE = min(offset, cap) - base
+
+
+def scroll_at_pointer(dx: float, dy: float) -> None:
+    """Scroll whichever list is under the cursor."""
+    delta = wheel_delta(dx, dy)
+    if abs(delta) < 1e-4:
+        return
+    px, py = _POINTER
+    lesson = lesson_view()
+    kind = None
+    if lesson is not None and lesson[0] <= px < lesson[2] and lesson[1] <= py < lesson[3]:
+        kind = "lesson"
+    else:
+        view = program_view()
+        if view is not None and view[0] <= px < view[2] and view[1] <= py < view[3]:
+            kind = "program"
+    if kind is None:
+        return
+    _WHEEL_LEFT[kind] += delta
+    whole = int(_WHEEL_LEFT[kind])
+    _WHEEL_LEFT[kind] -= whole
+    scroll_pixels(kind, whole)
+
+
+def scroll_lesson(direction: int) -> None:
+    """Move the task description. Positive direction shows later lines."""
+    scroll_pixels("lesson", int(direction) * max(20, _px(36)))
+
+
 def scroll_program(direction: int) -> None:
     """Move the program list. Positive direction shows later steps."""
-    global _SCROLL_NUDGE
-    _SCROLL_NUDGE += int(direction) * max(24, _px(72))
+    scroll_pixels("program", int(direction) * max(24, _px(72)))
+
+
+def install_wheel_monitor() -> bool:
+    """Read the trackpad's real scroll distance. OpenCV's Mac window drops it."""
+    global _NATIVE_WHEEL
+    try:
+        from AppKit import NSEvent, NSEventMaskScrollWheel
+    except Exception:
+        return False
+
+    def handler(event):
+        try:
+            window = event.window()
+            if window is None or str(window.title()) != "Disco Moo":
+                return event
+            scroll_at_pointer(float(event.scrollingDeltaX()), float(event.scrollingDeltaY()))
+        except Exception:
+            pass
+        return event
+
+    NSEvent.addLocalMonitorForEventsMatchingMask_handler_(NSEventMaskScrollWheel, handler)
+    _NATIVE_WHEEL = True
+    return True
 
 
 def program_scroll(count: int, current, viewport: int, card_h: int, gap: int, nudge: int = 0) -> int:
@@ -849,7 +973,7 @@ def _compose_mockup(
     hide_names,
     marks=(),
 ):
-    """Draw the Figma mockup: camera on the left, task and program on the right."""
+    """Draw the Figma mockup: camera and task stacked on the left, program on the right."""
     page = (247, 247, 247)
     ink = (0, 0, 0)
     muted = (131, 129, 129)
@@ -864,22 +988,22 @@ def _compose_mockup(
     canvas = Image.new("RGB", (VIEW_W, VIEW_H), page)
     draw = ImageDraw.Draw(canvas)
     task_index = _task_index(mode)
-    global _CAMERA_BOX, _CAMERA_INNER, _VIDEO_SLOTS, _SEQUENCE_BOX, _PROGRAM_VIEW
+    global _CAMERA_BOX, _CAMERA_INNER, _VIDEO_SLOTS, _SEQUENCE_BOX, _PROGRAM_VIEW, _LESSON_VIEW, _BARS
     _VIDEO_SLOTS = []
     _SEQUENCE_BOX = None
     _PROGRAM_VIEW = None
+    _LESSON_VIEW = None
+    _BARS = []
 
-    margin = _px(28)
-    title = "DISCO MOOOOOOOOOO"
-    title_size = _px(54)
-    while title_size > _px(28) and _font(title_size, "bold").getlength(title) > VIEW_W - margin * 2:
-        title_size -= 2
-    title_y = _px(12)
-    _draw(draw, title, (margin, title_y), title_size, "bold", ink)
-    top = title_y + title_size + _px(16)
-    bottom = VIEW_H - margin
-    left_w = max(_px(480), int((VIEW_W - margin * 3) * 0.50))
-    cam = (margin, top, margin + left_w, max(top + _px(360), bottom))
+    margin = _px(34)
+    bottom = VIEW_H - _px(16)
+    left = margin
+    left_w = min(_px(788), max(_px(360), int(VIEW_W * 0.42)))
+    top = _px(48)
+    cam_bottom = top + _px(421)
+    if cam_bottom > bottom - _px(180):
+        cam_bottom = top + max(_px(220), (bottom - top) // 2)
+    cam = (left, top, left + left_w, cam_bottom)
     _CAMERA_BOX = cam
     _shadow_card(draw, cam, _px(19), shadow)
     draw.rounded_rectangle(cam, radius=_px(19), outline=line, width=max(2, _px(2)))
@@ -900,25 +1024,30 @@ def _compose_mockup(
     draw.rounded_rectangle(ready_box, radius=_px(25), fill=pill)
     _centered(draw, ready, ready_box, _px(24), "bold", ink)
 
-    button = (cam[0] + _px(21), cam[3] - _px(70), cam[2] - _px(21), cam[3] - _px(16))
+    button = (cam[0] + _px(16), cam[3] - _px(64), cam[2] - _px(16), cam[3] - _px(14))
     draw.rounded_rectangle(button, radius=_px(25), fill=pill)
     _centered(draw, "Scan" if scan_enabled else "Please wait", button, _px(24), "bold", ink if scan_enabled else muted)
 
-    panel_x = cam[2] + margin
-    panel_w = max(_px(280), VIEW_W - panel_x - margin)
-    _stepper(draw, panel_x, top, panel_w, task_index, ink, muted, line)
-    cursor = top + _px(56)
-    if task_index == 2:
-        task_limit = top + max(_px(260), int((bottom - top) * 0.42))
-    else:
-        task_limit = bottom - _px(240)
-    cursor = _task_panel(
+    title = "DISCO MOOOOOOOOOO"
+    title_size = _px(64)
+    while title_size > _px(18) and _font(title_size, "bold").getlength(title) > left_w:
+        title_size -= 2
+    title_h = title_size + _px(6)
+    task_top = cam[3] + _px(24)
+    task_bottom = bottom - title_h - _px(6)
+    if task_bottom < task_top + _px(140):
+        task_bottom = bottom
+        title_h = 0
+    if title_h:
+        _draw(draw, title, (left, task_bottom + _px(6)), title_size, "bold", ink)
+
+    _task_panel(
         Image,
         draw,
         canvas,
-        panel_x,
-        cursor,
-        panel_w,
+        left,
+        task_top,
+        left_w,
         task_index,
         ink,
         muted,
@@ -927,14 +1056,17 @@ def _compose_mockup(
         shadow,
         code,
         hint,
-        task_limit,
+        task_bottom,
     )
+    panel_x = cam[2] + _px(28)
+    panel_w = max(_px(280), VIEW_W - panel_x - margin)
+    _stepper(draw, panel_x, top, panel_w, task_index, ink, muted, line)
     _program_panel(
         Image,
         draw,
         canvas,
         panel_x,
-        min(cursor + _px(16), bottom - _px(160)),
+        top + _px(52),
         panel_w,
         bottom,
         steps,
@@ -990,8 +1122,50 @@ def _stepper(draw, x, y, width, task_index, ink, muted, line) -> None:
     _STEP_BOXES = boxes
 
 
+def _scrollbar(
+    draw,
+    track,
+    offset: int,
+    viewport: int,
+    content: int,
+    muted,
+    line,
+    kind: str = "lesson",
+    current=None,
+    count: int = 1,
+    card_h: int = 0,
+    gap: int = 0,
+) -> None:
+    """A track on the right of a scrolling area. The thumb moves when the content is taller."""
+    draw.rounded_rectangle(track, radius=_px(4), fill=line)
+    if viewport <= 0 or content <= 0:
+        return
+    thumb_h = track[3] - track[1] if content <= viewport else max(_px(24), int(viewport * viewport / content))
+    span = max(1, viewport - thumb_h)
+    thumb_y = track[1] if content <= viewport else track[1] + int(span * offset / max(1, content - viewport))
+    thumb = (track[0], thumb_y, track[2], min(track[3], thumb_y + thumb_h))
+    draw.rounded_rectangle(thumb, radius=_px(4), fill=muted)
+    pad = _px(18)
+    _BARS.append(
+        {
+            "kind": kind,
+            "track": track,
+            "thumb": thumb,
+            "hit": (track[0] - pad, track[1], track[2] + _px(8), track[3]),
+            "offset": int(offset),
+            "viewport": int(viewport),
+            "content": int(content),
+            "current": current,
+            "count": int(count),
+            "card_h": int(card_h or content),
+            "gap": int(gap),
+        }
+    )
+
+
 def _task_panel(Image, draw, canvas, x, y, width, task_index, ink, muted, line, card, shadow, code, hint, max_bottom: int) -> int:
-    global _SEQUENCE_BOX
+    """Task card under the camera. The description scrolls, and the player stays at the bottom."""
+    global _SEQUENCE_BOX, _LESSON_VIEW
     lines = {
         0: (
             "Make up your own dance!",
@@ -1007,48 +1181,87 @@ def _task_panel(Image, draw, canvas, x, y, width, task_index, ink, muted, line, 
             "Scan it to see if the order is right.",
         ),
     }[task_index]
+    bottom = max(max_bottom, y + _px(160))
+    box = (x, y, x + width, bottom)
+    _shadow_card(draw, box, _px(20), shadow)
+    draw.rounded_rectangle(box, radius=_px(20), fill=card, outline=line, width=1)
+    _draw(draw, "Your Task", (x + _px(21), y + _px(16)), _px(22), "bold", muted)
+
+    content_w = max(1, width - _px(52))
     body = _font(_px(22), "regular")
     wrapped: list[str] = []
     for line_text in lines:
-        wrapped.extend(_wrap_px(line_text, body, width - _px(42))[:3])
+        wrapped.extend(_wrap_px(line_text, body, content_w))
     lesson = _lesson_lines() if task_index == 2 else []
+    line_h = max(1, _px(18))
+    text_h = _px(4) + len(wrapped) * _px(28) + _px(8)
     music_h = _px(148)
-    line_h = _px(16)
-    video_h = _px(240) if task_index == 1 else 0
-    chrome = _px(21) + _px(29) + _px(18) + len(wrapped) * _px(28) + _px(8) + music_h + _px(20)
-    room = max(_px(120), max_bottom - y - chrome)
+    view_top = y + _px(52)
+    floor = bottom - _px(14)
+    music_y = max(view_top, floor - music_h)
+    view_bottom = music_y - _px(10)
+    if view_bottom - view_top < _px(36):
+        view_bottom = min(floor, view_top + _px(36))
+        music_y = view_bottom + _px(8)
+    view_h = max(1, view_bottom - view_top)
     if task_index == 1:
-        video_h = max(_px(120), min(video_h, room))
-        extra = video_h + _px(12) + music_h
-    elif task_index == 2:
-        fit = max(4, min(len(lesson), room // max(1, line_h)))
-        if fit < len(lesson):
-            lesson = lesson[: max(0, fit - 1)] + ["…"]
-        extra = _px(12) + len(lesson) * line_h + _px(16) + music_h
+        room = max(_px(96), view_h - text_h - _px(12))
+        video_h = min(_px(227), room)
+        video_w = min(content_w, _px(198), max(_px(84), int(video_h * 198 / 227)))
     else:
-        extra = music_h
-    height = _px(21) + _px(29) + _px(18) + len(wrapped) * _px(28) + extra + _px(20)
-    box = (x, y, x + width, y + height)
-    _shadow_card(draw, box, _px(20), shadow)
-    draw.rounded_rectangle(box, radius=_px(20), fill=card, outline=line, width=1)
-    _draw(draw, "Your Task", (x + _px(21), y + _px(18)), _px(22), "bold", muted)
-    text_y = y + _px(58)
-    for row in wrapped:
-        _draw(draw, row, (x + _px(21), text_y), _px(22), "regular", ink)
-        text_y += _px(28)
-    text_y += _px(8)
+        video_h = 0
+        video_w = 0
+    content_h = text_h
     if task_index == 1:
-        well = (x + _px(21), text_y, x + width - _px(21), text_y + video_h)
-        draw.rounded_rectangle(well, radius=_px(14), fill=(255, 255, 255))
-        _SEQUENCE_BOX = well
-        text_y += video_h + _px(12)
-    elif task_index == 2:
-        for row in lesson:
-            _draw_mono(draw, row or " ", (x + _px(21), text_y), _px(14), code)
-            text_y += line_h
-        text_y += _px(8)
-    _music_bar(draw, x + _px(21), text_y, width - _px(42), task_index)
-    return y + height
+        content_h += video_h + _px(12)
+    if lesson:
+        content_h += len(lesson) * line_h + _px(8)
+    content_h = max(1, content_h)
+    offset = program_scroll(1, None, view_h, content_h, 0, _LESSON_NUDGE)
+    _LESSON_VIEW = (x, y, x + width, view_bottom)
+
+    from PIL import ImageDraw as PilDraw
+
+    tile = Image.new("RGB", (content_w, content_h), card)
+    tile_draw = PilDraw.Draw(tile)
+    cursor = _px(4)
+    for row in wrapped:
+        _draw(tile_draw, row, (0, cursor), _px(22), "regular", ink)
+        cursor += _px(28)
+    cursor += _px(8)
+    local_well = None
+    if task_index == 1:
+        vx = max(0, (content_w - video_w) // 2)
+        local_well = (vx, cursor, vx + video_w, cursor + video_h)
+        tile_draw.rounded_rectangle(local_well, radius=_px(12), fill=(255, 255, 255), outline=line, width=1)
+        cursor += video_h + _px(12)
+    for row in lesson:
+        _draw_mono(tile_draw, row or " ", (0, cursor), _px(14), code)
+        cursor += line_h
+    piece = tile.crop((0, offset, content_w, min(content_h, offset + view_h)))
+    canvas.paste(piece, (x + _px(18), view_top))
+    if local_well is not None:
+        window = (
+            x + _px(18) + local_well[0],
+            view_top + local_well[1] - offset,
+            x + _px(18) + local_well[2],
+            view_top + local_well[3] - offset,
+        )
+        clip_top = max(window[1], view_top)
+        clip_bot = min(window[3], view_bottom)
+        if clip_bot - clip_top > 8:
+            _SEQUENCE_BOX = (window[0], clip_top, window[2], clip_bot)
+    _scrollbar(
+        draw,
+        (x + width - _px(16), view_top, x + width - _px(8), view_bottom),
+        offset,
+        view_h,
+        content_h,
+        muted,
+        line,
+    )
+    _music_bar(draw, x + _px(18), music_y, width - _px(36), task_index)
+    return bottom
 
 
 def _clock(seconds: float) -> str:
@@ -1178,11 +1391,21 @@ def _program_panel(
         cursor += _px(8)
     view_top = cursor
     view_bottom = bottom - _px(14)
-    _PROGRAM_VIEW = (x + _px(12), view_top, x + width - _px(12), view_bottom)
+    _PROGRAM_VIEW = (x, y, x + width, bottom)
     if view_bottom - view_top < _px(40):
         return
     if not steps:
         _draw(draw, "Nothing yet, start assembling", (x + _px(21), cursor), _px(22), "regular", ink)
+        _scrollbar(
+            draw,
+            (x + width - _px(16), view_top, x + width - _px(8), view_bottom),
+            0,
+            view_bottom - view_top,
+            1,
+            muted,
+            line,
+            kind="program",
+        )
         return
     card_h = _px(156)
     gap = _px(12)
@@ -1241,17 +1464,20 @@ def _program_panel(
                 )
             )
     content = len(steps) * card_h + max(0, len(steps) - 1) * gap
-    if content > viewport:
-        thumb_h = max(_px(28), int(viewport * viewport / content))
-        span = max(1, viewport - thumb_h)
-        thumb_y = view_top + int(span * scroll / max(1, content - viewport))
-        track = (x + width - _px(16), view_top, x + width - _px(8), view_bottom)
-        draw.rounded_rectangle(track, radius=_px(4), fill=line)
-        draw.rounded_rectangle(
-            (track[0], thumb_y, track[2], min(view_bottom, thumb_y + thumb_h)),
-            radius=_px(4),
-            fill=muted,
-        )
+    _scrollbar(
+        draw,
+        (x + width - _px(16), view_top, x + width - _px(8), view_bottom),
+        scroll,
+        viewport,
+        content,
+        muted,
+        line,
+        kind="program",
+        current=current,
+        count=len(steps),
+        card_h=card_h,
+        gap=gap,
+    )
 
 
 def _notice_color(text: str, ink) -> tuple[int, int, int]:
@@ -1275,11 +1501,13 @@ def _program_notice(message: str) -> str:
 
 
 def _lesson_lines() -> list[str]:
+    """Every step of Task 2, including the whole motion sample."""
     lines: list[str] = []
     for index, key in enumerate(TASK2_TARGET, start=1):
         action = BY_KEY[key]
         lines.append(f"{index}. {action.label}")
-        lines.extend(_move_lines(action))
+        lines.extend(action.motion_code.splitlines())
+        lines.append("")
     return lines
 
 
@@ -1629,6 +1857,7 @@ class DrawnWindow:
         self._player_boxes: list[tuple[str, tuple[int, int, int, int]]] = []
         self._program_view = None
         self._scroll_step = None
+        self._bar_drag: tuple[dict, int] | None = None
         self._scan_click = False
         self._task_click: int | None = None
         self._player_click: str | None = None
@@ -1675,14 +1904,48 @@ class DrawnWindow:
 
         threading.Thread(target=runner, name="disco-moo", daemon=True).start()
 
+    def _place_thumb(self, bar: dict, thumb_top: int) -> None:
+        track = bar["track"]
+        thumb_h = max(1, bar["thumb"][3] - bar["thumb"][1])
+        span = max(1, (track[3] - track[1]) - thumb_h)
+        top = max(track[1], min(track[3] - thumb_h, int(thumb_top)))
+        limit = max(0, bar["content"] - bar["viewport"])
+        set_scroll_offset(bar["kind"], int((top - track[1]) / span * limit))
+
+    def _grab_bar(self, x: int, y: int) -> bool:
+        for bar in scrollbars():
+            hit = bar["hit"]
+            if not (hit[0] <= x < hit[2] and hit[1] <= y < hit[3]):
+                continue
+            if bar["content"] <= bar["viewport"]:
+                return True
+            thumb = bar["thumb"]
+            if thumb[1] <= y < thumb[3]:
+                grab = y - thumb[1]
+            else:
+                grab = max(0, (thumb[3] - thumb[1]) // 2)
+                self._place_thumb(bar, y - grab)
+            self._bar_drag = (bar, grab)
+            return True
+        return False
+
     def _on_mouse(self, event, x, y, flags, _param) -> None:
-        if event == cv2.EVENT_MOUSEWHEEL:
-            view = self._program_view
-            if view is not None and view[0] <= x < view[2] and view[1] <= y < view[3]:
-                delta = cv2.getMouseWheelDelta(flags) if hasattr(cv2, "getMouseWheelDelta") else 0
-                scroll_program(-1 if delta > 0 else 1)
+        if event in (cv2.EVENT_MOUSEWHEEL, cv2.EVENT_MOUSEHWHEEL):
+            if not _NATIVE_WHEEL:
+                scroll_at_pointer(float(x), float(y))
+            return
+        if event in (cv2.EVENT_MOUSEMOVE, cv2.EVENT_LBUTTONDOWN, cv2.EVENT_LBUTTONUP):
+            note_pointer(x, y)
+        if event == cv2.EVENT_MOUSEMOVE and self._bar_drag is not None:
+            bar, grab = self._bar_drag
+            self._place_thumb(bar, y - grab)
+            return
+        if event == cv2.EVENT_LBUTTONUP:
+            self._bar_drag = None
             return
         if event != cv2.EVENT_LBUTTONDOWN:
+            return
+        if self._grab_bar(x, y):
             return
         for action, (x0, y0, x1, y1) in self._player_boxes:
             if x0 <= x < x1 and y0 <= y < y1:
@@ -1801,6 +2064,7 @@ class DrawnWindow:
         cv2.resizeWindow(title, width, height)
         set_view_size(width, height)
         cv2.setMouseCallback(title, self._on_mouse)
+        self._wheel_monitor = install_wheel_monitor()
         print(
             "Disco Moo is open. Click Task 0, Task 1, or Task 2, or press 0, 1, or 2. "
             "S scans. Esc closes.",

@@ -28,6 +28,17 @@ MOVE_SECONDS = {
     "pendulum_swing": 1.88,
     "side_peekaboo": 5.04,
 }
+TASK1_SECONDS = 15.0
+TASK2_SECONDS = 30.0
+
+
+def fitted_durations(keys: tuple[str, ...], limit: float = TASK1_SECONDS) -> tuple[float, ...]:
+    """Clip lengths for one sequence. The last clip is shortened so the total is ``limit``."""
+    durations = [MOVE_SECONDS[key] for key in keys]
+    extra = round(sum(durations) - limit, 2)
+    if extra > 0 and durations:
+        durations[-1] = round(durations[-1] - extra, 2)
+    return tuple(durations)
 
 
 def place_on_timeline(keys: tuple[str, ...], durations: dict[str, float], elapsed: float) -> tuple[str, float]:
@@ -67,7 +78,7 @@ def merged_sequence(keys: tuple[str, ...]) -> Path | None:
     folder.mkdir(parents=True, exist_ok=True)
     dest = folder / "task1.mp4"
     stamp = folder / "task1.txt"
-    label = "\n".join(keys)
+    label = "\n".join(keys) + f"\n{TASK1_SECONDS:.2f}"
     if dest.is_file() and stamp.is_file() and stamp.read_text(encoding="utf-8") == label and dest.stat().st_size > 0:
         return dest
     with _MERGE_LOCK:
@@ -100,7 +111,26 @@ def _build_sequence(keys: tuple[str, ...], dest: Path, stamp: Path, label: str) 
     partial = dest.with_suffix(".part.mp4")
     try:
         subprocess.run(
-            [ffmpeg, "-y", "-f", "concat", "-safe", "0", "-i", str(playlist), "-c", "copy", str(partial)],
+            [
+                ffmpeg,
+                "-y",
+                "-f",
+                "concat",
+                "-safe",
+                "0",
+                "-i",
+                str(playlist),
+                "-t",
+                f"{TASK1_SECONDS:.2f}",
+                "-an",
+                "-c:v",
+                "libx264",
+                "-pix_fmt",
+                "yuv420p",
+                "-movflags",
+                "+faststart",
+                str(partial),
+            ],
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
             check=True,
@@ -155,37 +185,44 @@ class MoveFilm:
         return self._latest.get(key)
 
     def sequence_frame(self, keys: tuple[str, ...], elapsed: float, playing: bool):
-        """Frame of the joined dance at the music playhead."""
+        """The current unnamed move, held to the music clock."""
         if not keys:
             return None
-        path = merged_sequence(keys)
-        if path is None:
-            return self._timeline_frame(keys, elapsed)
-        if self._sequence is None or self._sequence_keys != keys:
+        spans = fitted_durations(tuple(keys))
+        key, local = place_on_timeline(keys, dict(zip(keys, spans)), elapsed)
+        if not key:
+            return None
+        path = clip_path(key)
+        if not path.is_file():
+            return None
+        if self._sequence is None or self._sequence_keys != (key,):
             if self._sequence is not None:
                 self._sequence.release()
             self._sequence = cv2.VideoCapture(str(path))
-            self._sequence_keys = keys
+            self._sequence_keys = (key,)
             self._sequence_pos = -1.0
         capture = self._sequence
         if capture is None or not capture.isOpened():
-            return self._timeline_frame(keys, elapsed)
+            return self._sequence_frame
         fps = capture.get(cv2.CAP_PROP_FPS) or 25.0
-        if self._sequence_pos < 0 or abs(self._sequence_pos - elapsed) > 0.45 or not playing:
-            capture.set(cv2.CAP_PROP_POS_MSEC, max(0.0, elapsed) * 1000.0)
-            self._sequence_pos = elapsed
-        if not playing:
-            if self._sequence_frame is not None and abs(self._sequence_pos - elapsed) < 0.2:
-                return self._sequence_frame
-        ok, frame = capture.read()
-        if not ok:
-            return self._sequence_frame if self._sequence_frame is not None else self._timeline_frame(keys, elapsed)
-        self._sequence_frame = frame
-        self._sequence_pos += 1.0 / fps
-        return frame
+        step = 1.0 / max(fps, 1.0)
+        if self._sequence_pos < 0 or not playing or abs(self._sequence_pos - local) > 0.35:
+            capture.set(cv2.CAP_PROP_POS_MSEC, max(0.0, local) * 1000.0)
+            ok, frame = capture.read()
+            if ok:
+                self._sequence_frame = frame
+            self._sequence_pos = local
+            return self._sequence_frame
+        while self._sequence_pos + step <= local + 0.001:
+            ok, frame = capture.read()
+            if not ok:
+                break
+            self._sequence_frame = frame
+            self._sequence_pos += step
+        return self._sequence_frame
 
     def _timeline_frame(self, keys: tuple[str, ...], elapsed: float):
-        key, local = place_on_timeline(keys, MOVE_SECONDS, elapsed)
+        key, local = place_on_timeline(keys, dict(zip(keys, fitted_durations(keys))), elapsed)
         if not key:
             return None
         path = clip_path(key)

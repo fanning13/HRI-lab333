@@ -621,14 +621,27 @@ class TaskTests(unittest.TestCase):
         self.assertEqual(TRACK_SPAN["task0"], (77.0, 30.0))
         self.assertEqual(TRACK_SPAN["task1"], (65.0, 15.0))
         self.assertEqual(TRACK_SPAN["task2"], (30.0, 30.0))
-        self.assertGreaterEqual(sum(MOVE_SECONDS[key] for key in TASK1_TARGET), TRACK_SPAN["task1"][1])
-        self.assertGreaterEqual(sum(MOVE_SECONDS[key] for key in TASK2_TARGET), TRACK_SPAN["task2"][1])
+        from reachy_lego.films import fitted_durations
+        from reachy_lego.gui import _lesson_lines
+
+        self.assertEqual(len(TASK1_TARGET), 5)
+        self.assertEqual(round(sum(fitted_durations(TASK1_TARGET)), 2), TRACK_SPAN["task1"][1])
+        self.assertEqual(round(sum(fitted_durations(TASK2_TARGET, 30.0)), 2), TRACK_SPAN["task2"][1])
+        lesson = _lesson_lines()
+        self.assertEqual(sum(1 for row in lesson if row.startswith("10. ")), 1)
+        self.assertIn("antennas.move(", "\n".join(lesson))
+        self.assertIn("body.move(yaw=0)", "\n".join(lesson))
         self.assertEqual(place_on_timeline(TASK1_TARGET, MOVE_SECONDS, 0.0), (TASK1_TARGET[0], 0.0))
         card, gap, view = 100, 10, 250
         self.assertEqual(program_scroll(8, 0, view, card, gap), 0)
         offset = program_scroll(8, 6, view, card, gap)
         card_top = 6 * (card + gap)
         self.assertLessEqual(offset, card_top)
+        from reachy_lego.gui import wheel_delta
+
+        self.assertEqual(wheel_delta(0, 4), -4)
+        self.assertEqual(wheel_delta(6, 1), -6)
+        self.assertEqual(wheel_delta(0, -3), 3)
         self.assertGreaterEqual(offset + view, card_top + card)
 
     def test_replay_stops_after_three_shows(self):

@@ -34,17 +34,18 @@ _GERUND = {
 }
 
 # The top block in the stack is step 1. Either marker of a pair counts.
-# Lengths follow the move videos: 1.88s for the short moves, 5.04s for
-# Rectangle and Peekaboo. Task 1 lasts about 16s. Task 2 lasts about 31s.
+# Short moves are 1.88s. Rectangle and Peekaboo are 5.04s.
+# Task 1 plays one clip at a time, with no name on the card. Peekaboo
+# stops at 4.32s so the five clips last exactly 15s.
 TASK1_TARGET = (
     "grid_snap",
     "head_tilt_roll",
-    "jackson_square",
-    "head_tilt_roll",
-    "grid_snap",
     "pendulum_swing",
-    "head_tilt_roll",
+    "jackson_square",
+    "side_peekaboo",
 )
+# Task 2 plays the five moves, then the same five again. The joined timing
+# cuts the last 1.44s of Peekaboo so the dance lasts exactly 30s.
 TASK2_TARGET = (
     "head_tilt_roll",
     "grid_snap",
