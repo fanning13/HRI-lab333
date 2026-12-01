@@ -15,6 +15,7 @@ except ModuleNotFoundError:
 import cv2
 import numpy as np
 
+from reachy_lego import farm_art as art
 from reachy_lego.block_library import BY_KEY, MOVES, BlockAction, marker_ids_for
 from reachy_lego.previews import PreviewPlayer
 from reachy_lego.frames import fit_frame
@@ -937,29 +938,29 @@ def _ready_stamp(word: str, cam: tuple[int, int, int, int]):
     return _READY_STAMPS[key]
 
 
-_PILL_COLOR = {
-    "Ready": ((30, 150, 90), (255, 255, 255)),
-    "Scanning": ((246, 182, 48), (38, 30, 26)),
-    "Reading": ((246, 182, 48), (38, 30, 26)),
-    "Dancing": ((236, 72, 153), (255, 255, 255)),
-    "Party!": ((139, 92, 246), (255, 255, 255)),
-    "Try again": ((214, 76, 60), (255, 255, 255)),
+_PILL_DOT = {
+    "Ready": art.SAGE,
+    "Scanning": art.SAGE_DARK,
+    "Reading": art.SAGE_DARK,
+    "Dancing": art.PINK,
+    "Party!": art.PINK,
+    "Try again": art.TERRA,
 }
 
 
 def _pill_size(word: str) -> tuple[int, int]:
-    return int(_font(_px(24), "bold").getlength(word)) + _px(64), _px(50)
+    return int(_font(_px(24), "bold").getlength(word)) + _px(70), _px(50)
 
 
 def _paint_pill(draw, word: str, box) -> None:
-    """Status pill with a small light dot, colored by what Moo is doing."""
-    fill, text = _PILL_COLOR.get(word, ((217, 217, 217), (0, 0, 0)))
-    draw.rounded_rectangle(box, radius=(box[3] - box[1]) // 2, fill=fill)
+    """Status chip: white with an ink outline and a dot colored by what Moo is doing."""
+    dot_color = _PILL_DOT.get(word, art.SAGE)
+    art.sketch_rect(draw, box, (box[3] - box[1]) // 2, art.WHITE, art.INK, max(2, _px(3)), _px(1), 12)
     h = box[3] - box[1]
-    dot = max(4, h // 5)
-    cx, cy = box[0] + _px(24), box[1] + h // 2
-    draw.ellipse((cx - dot, cy - dot, cx + dot, cy + dot), fill=text)
-    _centered(draw, word, (box[0] + _px(30), box[1], box[2] - _px(6), box[3]), _px(24), "bold", text)
+    dot = max(5, h // 5)
+    cx, cy = box[0] + _px(26), box[1] + h // 2
+    draw.ellipse((cx - dot, cy - dot, cx + dot, cy + dot), fill=dot_color, outline=art.INK, width=max(1, _px(2)))
+    _centered(draw, word, (box[0] + _px(36), box[1], box[2] - _px(8), box[3]), _px(24), "bold", art.INK)
 
 
 def _draw_status_pill(draw, state, cam) -> None:
@@ -986,33 +987,36 @@ def step_boxes() -> list[tuple[int, tuple[int, int, int, int]]]:
 # Disco Moo theme for a K-12 audience: warm cream "milk" page, cow-spot ink,
 # the costume's pink ears, gold bell and red collar, plus one color per move
 # so kids can match a card, the library, and the printed block at a glance.
+# Farm sketchbook theme: oat paper, sage green and warm ink, with cow pink
+# only on Moo and a muted terracotta only for "try again".
 THEME = {
-    "page": (255, 249, 240),
-    "ink": (38, 30, 26),
-    "muted": (122, 106, 94),
-    "line": (238, 226, 210),
-    "card": (255, 255, 255),
-    "shadow": (240, 228, 212),
-    "spot": (44, 36, 32),
-    "pink": (255, 190, 208),
-    "gold": (246, 182, 48),
-    "gold_soft": (255, 241, 204),
-    "collar": (214, 76, 60),
-    "good": (30, 150, 90),
-    "good_soft": (222, 246, 230),
-    "bad": (214, 76, 60),
-    "bad_soft": (255, 228, 222),
-    "head": (37, 99, 235),
-    "antennas": (199, 46, 140),
-    "body": (13, 148, 136),
+    "page": art.PAPER,
+    "ink": art.INK,
+    "muted": art.INK_SOFT,
+    "line": art.PAPER_DARK,
+    "card": art.WHITE,
+    "shadow": art.PAPER_DARK,
+    "spot": art.INK,
+    "pink": art.PINK,
+    "gold": art.SAGE,
+    "gold_soft": art.SAGE_LIGHT,
+    "collar": art.TERRA,
+    "good": art.SAGE_DARK,
+    "good_soft": art.SAGE_LIGHT,
+    "bad": art.TERRA,
+    "bad_soft": art.TERRA_LIGHT,
+    "head": art.SAGE_DARK,
+    "antennas": art.TERRA,
+    "body": art.INK_SOFT,
 }
 
+# Every move block is sage, like one Scratch category. A doodle tells them apart.
 MOVE_COLOR = {
-    "grid_snap": (59, 130, 246),
-    "head_tilt_roll": (236, 72, 153),
-    "pendulum_swing": (139, 92, 246),
-    "jackson_square": (22, 163, 74),
-    "side_peekaboo": (234, 120, 20),
+    "grid_snap": art.SAGE,
+    "head_tilt_roll": art.SAGE,
+    "pendulum_swing": art.SAGE,
+    "jackson_square": art.SAGE,
+    "side_peekaboo": art.SAGE,
 }
 
 STEP_LABELS = ("Warm-up", "Challenge", "Bonus", "Finish")
@@ -1127,16 +1131,9 @@ def _sparkle(draw, cx: int, cy: int, r: int, color) -> None:
 
 
 def _page_decor(draw) -> None:
-    """Cow spots and sparkles kept to the margins so cards stay clear."""
-    spot = (236, 224, 208)
-    for cx, cy, rx, ry in (
-        (VIEW_W - _px(40), _px(8), _px(120), _px(70)),
-        (_px(-30), VIEW_H - _px(30), _px(110), _px(64)),
-        (VIEW_W // 2 + _px(10), VIEW_H + _px(10), _px(70), _px(30)),
-    ):
-        draw.ellipse((cx - rx, cy - ry, cx + rx, cy + ry), fill=spot)
-    for cx, cy, r in ((_px(860), _px(22), _px(9)), (_px(1180), _px(18), _px(6)), (VIEW_W - _px(160), _px(30), _px(8))):
-        _sparkle(draw, cx, cy, r, THEME["gold"])
+    """A few grass tufts in the margins so the page feels like a field."""
+    for gx, gy, size in ((_px(850), _px(30), _px(16)), (_px(1250), _px(26), _px(12)), (VIEW_W - _px(70), _px(34), _px(16))):
+        art.grass(draw, gx, gy, size, art.SAGE, max(2, _px(3)))
 
 
 def _moo_logo(draw, x: int, y: int, size: int) -> None:
@@ -1184,7 +1181,7 @@ def _compose_mockup(
     hint = THEME["collar"]
     shadow = THEME["shadow"]
 
-    canvas = Image.new("RGB", (VIEW_W, VIEW_H), page)
+    canvas = art.paper(VIEW_W, VIEW_H)
     draw = ImageDraw.Draw(canvas)
     _page_decor(draw)
     task_index = _task_index(mode)
@@ -1197,6 +1194,7 @@ def _compose_mockup(
     _LIBRARY_BUTTON = None
     _LIBRARY_CLOSE = None
     _BARS = []
+    pen = max(2, _px(3))
 
     margin = _px(34)
     bottom = VIEW_H - _px(16)
@@ -1208,10 +1206,10 @@ def _compose_mockup(
         cam_bottom = top + max(_px(220), (bottom - top) // 2)
     cam = (left, top, left + left_w, cam_bottom)
     _CAMERA_BOX = cam
-    _shadow_card(draw, cam, _px(24), shadow)
-    draw.rounded_rectangle(cam, radius=_px(24), fill=THEME["spot"])
-    inner = (cam[0] + _px(12), cam[1] + _px(12), cam[2] - _px(12), cam[3] - _px(86))
-    draw.rounded_rectangle(inner, radius=_px(14), fill=(58, 50, 46))
+    art.sketch_rect(draw, (cam[0] + _px(4), cam[1] + _px(6), cam[2] + _px(4), cam[3] + _px(6)), _px(24), art.PAPER_DARK, None, 0, _px(1), 4)
+    art.sketch_rect(draw, cam, _px(24), card, ink, pen, _px(1.5), 5)
+    inner = (cam[0] + _px(14), cam[1] + _px(14), cam[2] - _px(14), cam[3] - _px(88))
+    draw.rounded_rectangle(inner, radius=_px(16), fill=(70, 64, 58))
     _CAMERA_INNER = inner
     if frame is not None:
         shown_frame = fit_frame(frame, inner[2] - inner[0], inner[3] - inner[1])
@@ -1224,33 +1222,45 @@ def _compose_mockup(
 
     _draw_status_pill(draw, state, cam)
 
-    button = (cam[0] + _px(16), cam[3] - _px(66), cam[2] - _px(16), cam[3] - _px(12))
+    button = (cam[0] + _px(16), cam[3] - _px(68), cam[2] - _px(16), cam[3] - _px(16))
     if scan_enabled:
-        draw.rounded_rectangle((button[0], button[1] + _px(5), button[2], button[3] + _px(5)), radius=_px(27), fill=(176, 124, 20))
-        draw.rounded_rectangle(button, radius=_px(27), fill=THEME["gold"])
-        _centered(draw, "Scan my blocks!", button, _px(28), "display", ink)
+        art.sketch_rect(draw, (button[0], button[1] + _px(6), button[2], button[3] + _px(6)), _px(26), art.SAGE_DARK, None, 0, _px(1), 6)
+        art.sketch_rect(draw, button, _px(26), art.SAGE, ink, pen, _px(1.2), 7)
+        _centered(draw, "Scan my blocks!", button, _px(30), "display", ink)
     else:
-        draw.rounded_rectangle(button, radius=_px(27), fill=(92, 82, 76))
+        art.sketch_rect(draw, button, _px(26), art.PAPER_DARK, art.INK_SOFT, pen, _px(1.2), 7)
         busy = "Moo is dancing..." if state in (AppState.RUNNING, AppState.CELEBRATING) else "Hold on..."
-        _centered(draw, busy, button, _px(24), "bold", (220, 210, 200))
+        _centered(draw, busy, button, _px(26), "display", art.INK_SOFT)
 
     title = "Disco Moo"
-    title_size = _px(56)
-    logo = _px(58)
-    title_h = max(title_size, logo) + _px(8)
+    title_size = _px(54)
+    cow_size = _px(150)
+    title_h = _px(118)
     task_top = cam[3] + _px(24)
     task_bottom = bottom - title_h - _px(6)
     if task_bottom < task_top + _px(140):
         task_bottom = bottom
         title_h = 0
     if title_h:
-        ty = task_bottom + _px(12)
-        _moo_logo(draw, left + _px(4), ty, logo)
-        tx = left + logo + _px(22)
-        _draw_display(draw, title, (tx, ty - _px(2)), title_size, ink)
-        tag_x = tx + int(_display(title_size).getlength(title)) + _px(20)
-        if tag_x + _px(200) < left + left_w:
-            _draw(draw, "Code a dance for Moo!", (tag_x, ty + _px(20)), _px(22), "demi", THEME["collar"])
+        row_top = task_bottom + _px(8)
+        art.hills(draw, (0, row_top + _px(30), VIEW_W, VIEW_H), seed=3, tufts=False)
+        for gx in (left + left_w - _px(150), left + left_w - _px(60)):
+            art.grass(draw, gx, VIEW_H - _px(22), _px(18), art.SAGE_DARK, max(2, _px(3)))
+        pose = {
+            AppState.RUNNING: "dance",
+            AppState.SHOWING_SEQUENCE: "dance",
+            AppState.CELEBRATING: "party",
+            AppState.ERROR: "oops",
+        }.get(state, "idle")
+        if pose == "idle" and any(mark in {"wrong", "extra"} for mark in marks):
+            pose = "oops"
+        elif pose == "idle" and marks and all(mark == "match" for mark in marks):
+            pose = "party"
+        mascot = art.cow(cow_size, pose)
+        canvas.paste(mascot, (left + _px(6), VIEW_H - cow_size - _px(4)), mascot)
+        tx = left + cow_size + _px(18)
+        _draw_display(draw, title, (tx, row_top + _px(14)), title_size, ink)
+        _draw(draw, "Code a dance for Moo!", (tx + _px(4), row_top + _px(74)), _px(22), "demi", ink)
 
     _task_panel(
         Image,
@@ -1309,14 +1319,14 @@ def _library_sidebar(Image, draw, canvas) -> None:
     _SEQUENCE_BOX = None
     scrim = Image.new("RGBA", (x0, VIEW_H), (38, 30, 26, 70))
     canvas.paste(scrim, (0, 0), scrim)
-    draw.rectangle((x0, 0, VIEW_W, VIEW_H), fill=(255, 246, 232))
+    canvas.paste(art.paper(width, VIEW_H), (x0, 0))
     draw.line((x0, 0, x0, VIEW_H), fill=THEME["spot"], width=max(3, _px(4)))
     header_h = _px(104)
     draw.rectangle((x0, 0, VIEW_W, header_h), fill=THEME["spot"])
     _draw_display(draw, "Moo's Move Library", (x0 + _px(28), _px(24)), _px(34), (255, 255, 255))
     _draw(draw, "Match each card to a block", (x0 + _px(30), _px(66)), _px(18), "medium", THEME["pink"])
     close = (VIEW_W - _px(84), _px(26), VIEW_W - _px(26), _px(84))
-    draw.ellipse(close, fill=THEME["gold"])
+    draw.ellipse(close, fill=art.SAGE, outline=art.WHITE, width=max(2, _px(2)))
     m = _px(18)
     draw.line((close[0] + m, close[1] + m, close[2] - m, close[3] - m), fill=THEME["ink"], width=max(3, _px(5)))
     draw.line((close[2] - m, close[1] + m, close[0] + m, close[3] - m), fill=THEME["ink"], width=max(3, _px(5)))
@@ -1336,16 +1346,16 @@ def _library_sidebar(Image, draw, canvas) -> None:
         cy = top + r * (card_h + gap)
         color = move_color(action.action_key)
         box = (cx, cy, cx + card_w, cy + card_h)
-        draw.rounded_rectangle((box[0], box[1] + _px(4), box[2], box[3] + _px(4)), radius=_px(18), fill=THEME["shadow"])
-        draw.rounded_rectangle(box, radius=_px(18), fill=(255, 255, 255), outline=color, width=max(2, _px(3)))
-        draw.rounded_rectangle((cx, cy, cx + card_w, cy + _px(14)), radius=_px(18), fill=color)
-        draw.rectangle((cx, cy + _px(8), cx + card_w, cy + _px(14)), fill=color)
+        art.sketch_rect(draw, (box[0] + _px(4), box[1] + _px(6), box[2] + _px(4), box[3] + _px(6)), _px(18), art.PAPER_DARK, None, 0, _px(1), 70 + index)
+        art.sketch_rect(draw, box, _px(18), art.WHITE, art.INK, max(2, _px(3)), _px(1.2), 80 + index)
         name_y = cy + card_h - _px(84)
         well = (cx + _px(14), cy + _px(24), cx + card_w - _px(14), name_y - _px(6))
-        draw.rounded_rectangle(well, radius=_px(12), fill=_tint(color, 0.9))
+        draw.rounded_rectangle(well, radius=_px(12), fill=art.SAGE_LIGHT)
         if well[3] - well[1] > 16:
             _VIDEO_SLOTS.append((action.action_key, well))
-        _draw_display(draw, action.label, (cx + _px(16), name_y), _px(24), color)
+        icon = _px(28)
+        art.move_icon(draw, action.action_key, (cx + _px(16), name_y, cx + _px(16) + icon, name_y + icon), art.INK, max(2, _px(3)))
+        _draw_display(draw, action.label, (cx + _px(16) + icon + _px(8), name_y), _px(24), art.INK)
         code_y = name_y + _px(32)
         for row in _move_lines(action)[:2]:
             _draw_code(draw, _short_code(row, card_w - _px(30), _px(14)), (cx + _px(16), code_y), _px(14), THEME["muted"])
@@ -1359,6 +1369,13 @@ def _short_code(row: str, width: int, size: int) -> str:
     while row and font.getlength(row + "…") > width:
         row = row[:-1]
     return row + "…"
+
+
+def _sketch_card(draw, box, seed: int) -> None:
+    """White paper card with a soft offset shadow and a shaky ink outline."""
+    x0, y0, x1, y1 = box
+    art.sketch_rect(draw, (x0 + _px(5), y0 + _px(7), x1 + _px(5), y1 + _px(7)), _px(24), art.PAPER_DARK, None, 0, _px(1), seed + 1)
+    art.sketch_rect(draw, box, _px(24), art.WHITE, art.INK, max(2, _px(3)), _px(1.4), seed)
 
 
 def _shadow_card(draw, box, radius, shadow) -> None:
@@ -1383,32 +1400,39 @@ def _stepper(draw, x, y, width, task_index, ink, muted, line) -> None:
         box = (cursor, y, cursor + widths[index], y + pill_h)
         active = index == task_index
         done = index < task_index
+        pen = max(2, _px(3))
         if index < 3:
-            fill = THEME["spot"] if active else (255, 255, 255)
-            draw.rounded_rectangle(box, radius=pill_h // 2, fill=fill, outline=THEME["spot"] if active else line, width=2)
-            text_color = (255, 255, 255) if active else ink
+            fill = art.SAGE if active else art.WHITE
+            art.sketch_rect(draw, box, pill_h // 2, fill, ink if active else art.INK_SOFT, pen if active else max(2, _px(2)), _px(1), 20 + index)
+            text_color = ink
             boxes.append((index, box))
         else:
-            draw.rounded_rectangle(box, radius=pill_h // 2, fill=THEME["page"], outline=line, width=2)
+            art.sketch_rect(draw, box, pill_h // 2, THEME["page"], art.INK_SOFT, max(2, _px(2)), _px(1), 24)
             text_color = muted
         bx = box[0] + _px(6)
         by = box[1] + _px(6)
         bbox = (bx, by, bx + badge, by + badge)
         if done:
-            draw.ellipse(bbox, fill=THEME["good"])
-            _check(draw, bbox, (255, 255, 255), max(2, _px(3)))
+            draw.ellipse(bbox, fill=art.SAGE_DARK)
+            _check(draw, bbox, art.WHITE, max(2, _px(3)))
         elif index == 3:
-            draw.ellipse(bbox, fill=THEME["gold"])
-            _sparkle(draw, (bbox[0] + bbox[2]) // 2, (bbox[1] + bbox[3]) // 2, badge // 3, (255, 255, 255))
+            draw.ellipse(bbox, fill=art.PAPER_DARK, outline=art.INK_SOFT, width=max(1, _px(2)))
+            _sparkle(draw, (bbox[0] + bbox[2]) // 2, (bbox[1] + bbox[3]) // 2, badge // 3, art.INK_SOFT)
         else:
-            draw.ellipse(bbox, fill=THEME["gold"] if active else THEME["line"])
+            draw.ellipse(bbox, fill=art.WHITE if active else art.PAPER_DARK, outline=ink if active else None, width=max(1, _px(2)))
             _centered(draw, str(index), bbox, _px(16), "bold", ink)
         _centered(draw, label, (bbox[2] + _px(4), box[1], box[2] - _px(10), box[3]), _px(21), "bold", text_color)
         cursor += widths[index]
         if index < gaps:
             mid = y + pill_h // 2
-            color = THEME["good"] if index < task_index else line
-            draw.line((cursor + _px(8), mid, cursor + line_w - _px(8), mid), fill=color, width=max(2, _px(3)))
+            if index < task_index:
+                draw.line((cursor + _px(8), mid, cursor + line_w - _px(8), mid), fill=art.SAGE_DARK, width=pen)
+            else:
+                dash = _px(10)
+                dx = cursor + _px(8)
+                while dx < cursor + line_w - _px(8):
+                    draw.line((dx, mid, min(dx + dash, cursor + line_w - _px(8)), mid), fill=art.INK_SOFT, width=max(2, _px(2)))
+                    dx += dash * 2
             cursor += line_w
     _STEP_BOXES = boxes
 
@@ -1473,14 +1497,13 @@ def _task_panel(Image, draw, canvas, x, y, width, task_index, ink, muted, line, 
     }[task_index]
     bottom = max(max_bottom, y + _px(160))
     box = (x, y, x + width, bottom)
-    _shadow_card(draw, box, _px(24), shadow)
-    draw.rounded_rectangle(box, radius=_px(24), fill=card, outline=line, width=2)
+    _sketch_card(draw, box, 31)
     chip = ("Warm-up", "Challenge", "Bonus")[task_index]
     _draw_display(draw, "Your Mission", (x + _px(22), y + _px(14)), _px(26), ink)
     chip_w = int(_font(_px(16), "bold").getlength(chip)) + _px(28)
     chip_x = x + _px(22) + int(_display(_px(26)).getlength("Your Mission")) + _px(14)
     chip_box = (chip_x, y + _px(16), chip_x + chip_w, y + _px(46))
-    draw.rounded_rectangle(chip_box, radius=_px(15), fill=THEME["pink"])
+    art.sketch_rect(draw, chip_box, _px(15), art.SAGE_LIGHT, art.INK, max(2, _px(2)), _px(0.8), 33)
     _centered(draw, chip, chip_box, _px(16), "bold", ink)
 
     content_w = max(1, width - _px(52))
@@ -1585,12 +1608,12 @@ def _music_bar(draw, x, y, width, task_index: int) -> None:
         subtitle = state.note or state.artist or artist
     fraction = 0.0 if duration <= 0 else max(0.0, min(1.0, elapsed / duration))
     box = (x, y, x + width, y + _px(140))
-    draw.rounded_rectangle(box, radius=_px(16), fill=THEME["spot"])
-    _draw(draw, title or "Music", (x + _px(16), y + _px(10)), _px(16), "bold", (255, 255, 255))
+    art.sketch_rect(draw, box, _px(18), art.PAPER, art.INK, max(2, _px(2)), _px(1), 51)
+    _draw(draw, (title or "Music"), (x + _px(16), y + _px(10)), _px(17), "bold", art.INK)
     clock = f"{_clock(elapsed)} / {_clock(duration)}"
     clock_w = int(_font(_px(14), "bold").getlength(clock))
-    _draw(draw, clock, (x + width - clock_w - _px(16), y + _px(12)), _px(14), "bold", (255, 255, 255))
-    _draw(draw, subtitle, (x + _px(16), y + _px(32)), _px(13), "regular", (220, 220, 220))
+    _draw(draw, clock, (x + width - clock_w - _px(16), y + _px(12)), _px(14), "bold", art.INK)
+    _draw(draw, subtitle, (x + _px(16), y + _px(34)), _px(14), "medium", art.INK_SOFT)
     wave_left = x + _px(16)
     wave_right = x + width - _px(16)
     mid = y + _px(64)
@@ -1600,19 +1623,19 @@ def _music_bar(draw, x, y, width, task_index: int) -> None:
     bar_x = wave_left
     while bar_x < wave_right:
         bar_h = _px(6 + ((index * 17) % 18))
-        color = THEME["gold"] if bar_x <= played_until else (96, 86, 80)
+        color = art.SAGE_DARK if bar_x <= played_until else art.SAGE_LIGHT
         draw.line((bar_x, mid - bar_h // 2, bar_x, mid + bar_h // 2), fill=color, width=max(1, _px(2)))
         bar_x += gap
         index += 1
     track = (wave_left, y + _px(84), wave_right, y + _px(90))
-    draw.rounded_rectangle(track, radius=_px(3), fill=(70, 70, 70))
+    draw.rounded_rectangle(track, radius=_px(3), fill=art.PAPER_DARK)
     if fraction > 0:
         fill_x = track[0] + max(_px(8), int((track[2] - track[0]) * fraction))
-        draw.rounded_rectangle((track[0], track[1], min(track[2], fill_x), track[3]), radius=_px(3), fill=THEME["gold"])
+        draw.rounded_rectangle((track[0], track[1], min(track[2], fill_x), track[3]), radius=_px(3), fill=art.SAGE_DARK)
         knob = min(track[2], fill_x)
         knob_y = (track[1] + track[3]) // 2
         radius = _px(5)
-        draw.ellipse((knob - radius, knob_y - radius, knob + radius, knob_y + radius), fill=THEME["pink"])
+        draw.ellipse((knob - radius, knob_y - radius, knob + radius, knob_y + radius), fill=art.INK)
     _player_buttons(draw, x + _px(16), y + _px(108), width - _px(32), task_index, state)
 
 
@@ -1643,11 +1666,11 @@ def _player_buttons(draw, x, y, width, task_index: int, state) -> None:
         draw.rounded_rectangle(
             box,
             radius=button_h // 2,
-            fill=(255, 255, 255) if filled else (45, 45, 45),
-            outline=(190, 190, 190),
-            width=1,
+            fill=art.SAGE if filled else art.WHITE,
+            outline=art.INK,
+            width=max(1, _px(2)),
         )
-        _centered(draw, label, box, _px(13), "bold", (0, 0, 0) if filled else (255, 255, 255))
+        _centered(draw, label, box, _px(14), "bold", art.INK)
         boxes.append((action, box))
     _PLAYER_BOXES = boxes
 
@@ -1678,8 +1701,7 @@ def _program_panel(
     notice = _program_notice(message)
     notice_rows = _wrap_px(notice, _font(_px(22), "bold"), width - _px(84)) if notice else []
     box = (x, y, x + width, bottom)
-    _shadow_card(draw, box, _px(24), shadow)
-    draw.rounded_rectangle(box, radius=_px(24), fill=card, outline=line, width=2)
+    _sketch_card(draw, box, 41)
     _draw_display(draw, "Moo’s Program", (x + _px(22), y + _px(16)), _px(28), ink)
 
     # Body-part legend: the same colors as the code on each card.
@@ -1694,12 +1716,12 @@ def _program_panel(
     label = "Move Library"
     lib_w = int(_font(_px(20), "bold").getlength(label)) + _px(66)
     lib = (x + width - lib_w - _px(18), y + _px(12), x + width - _px(18), y + _px(56))
-    draw.rounded_rectangle(lib, radius=_px(22), fill=THEME["spot"])
+    art.sketch_rect(draw, lib, _px(22), art.SAGE_LIGHT, art.INK, max(2, _px(3)), _px(1), 43)
     bars_x = lib[0] + _px(18)
     for k in range(3):
         by = lib[1] + _px(14) + k * _px(8)
-        draw.rounded_rectangle((bars_x, by, bars_x + _px(20), by + _px(3)), radius=_px(2), fill=THEME["gold"])
-    _centered(draw, label, (bars_x + _px(26), lib[1], lib[2] - _px(10), lib[3]), _px(20), "bold", (255, 255, 255))
+        draw.rounded_rectangle((bars_x, by, bars_x + _px(20), by + _px(3)), radius=_px(2), fill=art.INK)
+    _centered(draw, label, (bars_x + _px(26), lib[1], lib[2] - _px(10), lib[3]), _px(20), "bold", art.INK)
     _LIBRARY_BUTTON = lib
 
     cursor = y + _px(70)
@@ -1709,7 +1731,7 @@ def _program_panel(
         color = THEME["good"] if color == (18, 122, 58) else THEME["bad"] if color == (176, 42, 42) else ink
         rows = notice_rows[:3]
         banner = (x + _px(21), cursor, x + width - _px(21), cursor + len(rows) * _px(30) + _px(20))
-        draw.rounded_rectangle(banner, radius=_px(16), fill=soft)
+        art.sketch_rect(draw, banner, _px(16), soft, color, max(2, _px(2)), _px(1), 45)
         ty = cursor + _px(10)
         for row in rows:
             _draw(draw, row, (x + _px(40), ty), _px(22), "bold", color)
@@ -1734,76 +1756,89 @@ def _program_panel(
         )
         return
     card_h = _px(164)
-    gap = _px(12)
+    gap = 0
     viewport = view_bottom - view_top
     scroll = program_scroll(len(steps), current, viewport, card_h, gap, _SCROLL_NUDGE)
     card_w = width - _px(42)
     video_w = min(_px(150), max(_px(84), card_w // 5))
-    rail = _px(76)
-    text_x = rail + _px(18)
-    text_w = card_w - video_w - text_x - _px(24)
-    from PIL import ImageDraw as PilDraw
+    notch_h = _px(12)
+    num_d = _px(56)
+    text_x = _px(24) + num_d + _px(18)
+    text_w = card_w - video_w - text_x - _px(28)
+    pen = max(2, _px(3))
+    from PIL import Image as PilImage, ImageDraw as PilDraw
 
     for index, step in enumerate(steps):
         row_y = view_top + index * (card_h + gap) - scroll
-        if row_y + card_h <= view_top or row_y >= view_bottom:
+        if row_y + card_h + notch_h <= view_top or row_y >= view_bottom:
             continue
         mark = marks[index] if index < len(marks) else ""
-        color = THEME["muted"] if hide_names else move_color(step.action_key)
         running = current == index
-        if mark == "match":
-            fill, edge = THEME["good_soft"], THEME["good"]
+        if hide_names:
+            fill, edge = art.PAPER_DARK, art.INK
         elif mark in {"wrong", "extra"}:
-            fill, edge = THEME["bad_soft"], THEME["bad"]
-        elif running:
-            fill, edge = active_card, THEME["gold"]
+            fill, edge = art.TERRA_LIGHT, art.TERRA
         else:
-            fill, edge = card, _tint(color, 0.6)
-        tile = Image.new("RGB", (card_w, card_h), THEME["card"])
+            fill, edge = art.SAGE, art.INK
+        tile = PilImage.new("RGBA", (card_w, card_h + notch_h + pen), (0, 0, 0, 0))
         tile_draw = PilDraw.Draw(tile)
-        tile_draw.rounded_rectangle((0, 0, card_w - 1, card_h - 1), radius=_px(20), fill=fill, outline=edge,
-                                    width=max(2, _px(4 if running or mark else 2)))
-        # Color rail with the step number, like the side of a LEGO brick.
-        tile_draw.rounded_rectangle((0, 0, rail, card_h - 1), radius=_px(20), fill=color)
-        tile_draw.rectangle((rail - _px(20), 0, rail, card_h - 1), fill=color)
-        _centered(tile_draw, str(index + 1), (0, 0, rail - _px(8), card_h), _px(44), "display", (255, 255, 255))
+        shape = art.block_points(
+            (pen, pen, card_w - pen, card_h - pen // 2), _px(14), _px(40), _px(36), notch_h,
+            bottom_bump=True, top_notch=index > 0,
+        )
+        art.sketch(tile_draw, shape, fill + (255,), edge + (255,), max(pen, _px(5)) if running or mark in {"wrong", "extra"} else pen,
+                   _px(1.0), 60 + index)
+
+        # Step number in a white oval, like a Scratch number input.
+        nb = (_px(24), (card_h - num_d) // 2, _px(24) + num_d, (card_h + num_d) // 2)
+        tile_draw.ellipse(nb, fill=art.WHITE, outline=art.INK, width=pen)
+        _centered(tile_draw, str(index + 1), nb, _px(32), "display", art.INK)
 
         title = f"Step {index + 1}" if hide_names else step.label
-        _draw_display(tile_draw, title, (text_x, _px(14)), _px(28), ink if hide_names else color)
+        icon = _px(34)
+        title_x = text_x
+        if not hide_names:
+            art.move_icon(tile_draw, step.action_key, (text_x, _px(14), text_x + icon, _px(14) + icon), art.INK, max(2, _px(3)))
+            title_x += icon + _px(10)
+        _draw_display(tile_draw, title, (title_x, _px(14)), _px(28), art.INK)
         tag = {"match": "Right!", "wrong": "Try another move", "extra": "Extra block"}.get(mark, "")
         if running and not tag:
             tag = "Dancing now"
         if tag:
             good = mark == "match"
-            tag_fill = THEME["good"] if good else THEME["bad"] if mark else THEME["gold"]
-            tag_ink = (255, 255, 255) if mark else ink
+            bad = mark in {"wrong", "extra"}
+            tag_fill = art.TERRA if bad else art.WHITE
+            tag_ink = art.WHITE if bad else art.INK
             tag_w = int(_font(_px(18), "bold").getlength(tag)) + _px(30) + (_px(26) if good else 0)
-            tx1 = card_w - video_w - _px(22)
-            tag_box = (tx1 - tag_w, _px(14), tx1, _px(50))
-            tile_draw.rounded_rectangle(tag_box, radius=_px(18), fill=tag_fill)
+            tx1 = card_w - video_w - _px(26)
+            tag_box = (tx1 - tag_w, _px(16), tx1, _px(52))
+            tile_draw.rounded_rectangle(tag_box, radius=_px(18), fill=tag_fill, outline=art.INK, width=max(2, _px(2)))
             label_x0 = tag_box[0] + _px(8)
             if good:
                 _check(tile_draw, (tag_box[0] + _px(10), tag_box[1] + _px(6), tag_box[0] + _px(34), tag_box[3] - _px(6)),
-                       (255, 255, 255), max(2, _px(4)))
+                       art.SAGE_DARK, max(2, _px(4)))
                 label_x0 += _px(24)
             _centered(tile_draw, tag, (label_x0, tag_box[1], tag_box[2] - _px(8), tag_box[3]), _px(18), "bold", tag_ink)
         if hide_names:
-            _draw(tile_draw, "Which move is this? Match it with a block.", (text_x, _px(64)), _px(20), "medium", THEME["muted"])
+            _draw(tile_draw, "Which move is this? Match it with a block.", (text_x, _px(70)), _px(21), "medium", art.INK)
         else:
-            wrapped = _wrap_px(step.description, _font(_px(19), "medium"), text_w - _px(20))
+            wrapped = _wrap_px(step.description, _font(_px(18), "medium"), text_w - _px(20))
             if wrapped:
                 detail = wrapped[0] + ("…" if len(wrapped) > 1 else "")
-                _draw(tile_draw, detail, (text_x, _px(56)), _px(19), "medium", THEME["muted"])
-            code_y = _px(90)
+                _draw(tile_draw, detail, (text_x, _px(56)), _px(18), "medium", art.INK)
+            field = (text_x - _px(6), _px(84), text_x + text_w, card_h - _px(14))
+            tile_draw.rounded_rectangle(field, radius=_px(12), fill=art.WHITE, outline=art.INK, width=max(1, _px(2)))
+            code_y = field[1] + _px(7)
             for row in _move_lines(step)[:2]:
-                _draw_code(tile_draw, _short_code(row, text_w, _px(19)), (text_x, code_y), _px(19), ink)
-                code_y += _px(28)
-        well = (card_w - video_w - _px(12), _px(12), card_w - _px(12), card_h - _px(12))
-        tile_draw.rounded_rectangle(well, radius=_px(14), fill=_tint(color, 0.9))
+                _draw_code(tile_draw, _short_code(row, text_w - _px(16), _px(18)), (text_x + _px(6), code_y), _px(18), art.INK)
+                code_y += _px(25)
+        well = (card_w - video_w - _px(14), _px(14), card_w - _px(14), card_h - _px(14))
+        tile_draw.rounded_rectangle(well, radius=_px(14), fill=art.WHITE, outline=art.INK, width=max(1, _px(2)))
         src_top = max(0, view_top - row_y)
-        src_bot = min(card_h, view_bottom - row_y)
-        piece = tile.crop((0, src_top, card_w, src_bot))
-        canvas.paste(piece, (x + _px(21), row_y + src_top))
+        src_bot = min(tile.height, view_bottom - row_y)
+        if src_bot > src_top:
+            piece = tile.crop((0, src_top, card_w, src_bot))
+            canvas.paste(piece, (x + _px(21), row_y + src_top), piece)
         slot_top = max(row_y + well[1], view_top)
         slot_bot = min(row_y + well[3], view_bottom)
         if slot_bot - slot_top > 8:
@@ -1831,26 +1866,24 @@ def _program_panel(
 
 
 def _empty_program(draw, box, ink, muted) -> None:
-    """Before the first scan: three stacked ghost bricks and how to start."""
+    """Before the first scan: three faded blocks snapped together, and how to start."""
     x0, y0, x1, y1 = box
-    colors = (MOVE_COLOR["grid_snap"], MOVE_COLOR["head_tilt_roll"], MOVE_COLOR["pendulum_swing"])
-    brick_w, brick_h = _px(150), _px(52)
+    brick_w, brick_h = _px(170), _px(56)
+    notch = _px(9)
     bx = x0 + _px(30)
     by = y0 + _px(26)
-    for index, color in enumerate(colors):
-        top = by + index * (brick_h + _px(8))
-        soft = _tint(color, 0.7)
-        draw.rounded_rectangle((bx, top, bx + brick_w, top + brick_h), radius=_px(12), fill=soft)
-        for stud in range(3):
-            sx = bx + _px(22) + stud * _px(44)
-            draw.rounded_rectangle((sx, top - _px(8), sx + _px(26), top + _px(2)), radius=_px(4), fill=soft)
-        _centered(draw, str(index + 1), (bx, top, bx + brick_w, top + brick_h), _px(26), "display", (255, 255, 255))
+    for index in range(3):
+        top = by + index * brick_h
+        shape = art.block_points((bx, top, bx + brick_w, top + brick_h), _px(10), _px(24), _px(22), notch,
+                                 bottom_bump=True, top_notch=index > 0)
+        art.sketch(draw, shape, art.SAGE_LIGHT, art.INK_SOFT, max(2, _px(2)), _px(0.8), 90 + index)
+        _centered(draw, str(index + 1), (bx, top, bx + brick_w, top + brick_h), _px(26), "display", art.INK_SOFT)
     tx = bx + brick_w + _px(40)
     _draw_display(draw, "Nothing here yet!", (tx, by), _px(34), ink)
     for k, row in enumerate((
         "1.  Stack your blocks. The top block is step 1.",
         "2.  Turn the stack so Moo's camera sees every block.",
-        "3.  Press the yellow Scan button.",
+        "3.  Press the green Scan button.",
     )):
         _draw(draw, row, (tx, by + _px(56) + k * _px(36)), _px(22), "medium", muted)
 
