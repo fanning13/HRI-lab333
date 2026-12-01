@@ -66,6 +66,7 @@ Facilitator keys, once the window is focused:
 | V | Play or pause the selected move preview. The clip stays muted. |
 | , or . | Previous or next move preview |
 | D | Show or hide the official move ID and marker numbers |
+| L | Open or close Moo's Move Library (every move's video, name, color and code). Clicking **Move Library** does the same. |
 | H | Switch encouraging hints and neutral notices |
 | I | Opening dance, then the intro movement |
 | F | Final reward dance |
@@ -73,7 +74,7 @@ Facilitator keys, once the window is focused:
 1. Stack the printed markers so Reachy’s camera can see every square. A covered marker is not read.
 2. Press **Scan**, or the **S** key. Holding a marker in view does not start a scan.
 3. The window says **SCANNING**, then lists the actions from top to bottom and Reachy plays them.
-4. Click **Task 0**, **Task 1**, or **Task 2** (or press 0, 1, or 2). Each task plays one minute of its song on Reachy’s speaker. Task 0 is freestyle. Tasks 1 and 2 compare the stack with the five-move target, say whether the order is right, and leave Scan ready so the group can try again. A mismatch droops the antennas and marks the step.
+4. Click **Warm-up** (Task 0), **Challenge** (Task 1), or **Bonus** (Task 2), or press 0, 1, or 2. Each task plays one minute of its song on Reachy’s speaker. Task 0 is freestyle. Tasks 1 and 2 compare the stack with the five-move target, say whether the order is right, and leave Scan ready so the group can try again. A mismatch droops the antennas and marks the step.
 5. Press **Esc** or **Q**, or close the window, to quit. **Ctrl+C** in the terminal also stops it.
 
 Only one computer should connect at a time.

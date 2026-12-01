@@ -698,6 +698,22 @@ class TaskTests(unittest.TestCase):
 
         self.assertEqual([action for action, _box in player_boxes()], ["mute", "play", "replay"])
 
+    def test_move_library_opens_with_every_move(self):
+        from reachy_lego import gui
+        from reachy_lego.block_library import MOVES
+
+        gui.toggle_library(False)
+        gui.compose_view(AppState.READY, "", "Task 1 · Reverse · Encouraging", None, (), None, "", True)
+        self.assertEqual([name for name, _box in gui.library_boxes()], ["toggle"])
+        try:
+            self.assertTrue(gui.toggle_library())
+            gui.compose_view(AppState.READY, "", "Task 1 · Reverse · Encouraging", None, (), None, "", True)
+            self.assertIn("close", [name for name, _box in gui.library_boxes()])
+            keys = [key for key, _box in gui._VIDEO_SLOTS]
+            self.assertEqual(sorted(keys), sorted(action.action_key for action in MOVES))
+        finally:
+            gui.toggle_library(False)
+
     def test_player_can_pause_replay_and_mute(self):
         import time
 
