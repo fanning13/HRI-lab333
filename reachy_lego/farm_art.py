@@ -26,6 +26,9 @@ WHITE = (255, 253, 248)
 
 _PAPER_CACHE: dict = {}
 
+# How much outlines shake. Kept small so every card, block and button has a clean edge.
+WOBBLE = 0.3
+
 
 def paper(width: int, height: int):
     """Oat paper with a soft grain and a few fibres. Cached per size."""
@@ -40,12 +43,12 @@ def paper(width: int, height: int):
     coarse = np.array(Image.fromarray(((small + 3) * 40).clip(0, 255).astype(np.uint8)).resize((width, height), Image.BICUBIC), float)
     coarse = (coarse - coarse.mean()) / 40.0
     fine = rng.normal(0, 1, (height, width))
-    grain = coarse * 3.5 + fine * 2.2
+    grain = coarse * 1.6 + fine * 0.9
     base = np.empty((height, width, 3), float)
     base[:] = PAPER
     base += grain[:, :, None]
-    speck = rng.random((height, width)) > 0.9993
-    base[speck] -= 28
+    speck = rng.random((height, width)) > 0.99985
+    base[speck] -= 16
     image = Image.fromarray(base.clip(0, 255).astype(np.uint8), "RGB")
     if len(_PAPER_CACHE) > 6:
         _PAPER_CACHE.clear()
@@ -117,7 +120,7 @@ def block_points(box, radius, notch_x, notch_w, notch_h, bottom_bump=True, top_n
 
 def sketch(draw, points, fill=None, outline=INK, width=3, wobble=1.6, seed=1):
     """Fill a shape, then trace it with a slightly shaky pen line."""
-    pts = _wobble(_densify(points, 18), wobble, seed)
+    pts = _wobble(_densify(points, 18), wobble * WOBBLE, seed)
     if fill is not None:
         draw.polygon(pts, fill=fill)
     if outline is not None and width > 0:

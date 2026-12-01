@@ -1,5 +1,7 @@
 reachy-mini
 python-dotenv
+# Mac only: real window size, Retina sharpness, and trackpad scrolling.
+pyobjc-framework-Cocoa; sys_platform == "darwin"
 
 # One OpenCV wheel only. This workspace already installs opencv-python 5
 # with the guidance study, and that wheel includes cv2.aruco. Do not also

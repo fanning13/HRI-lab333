@@ -701,6 +701,23 @@ class TaskTests(unittest.TestCase):
 
         self.assertEqual([action for action, _box in player_boxes()], ["mute", "play", "replay"])
 
+    def test_clicks_map_onto_a_picture_drawn_at_retina_size(self):
+        from reachy_lego.gui import picture_point
+
+        # A 1000x600-point window at (100, 50) showing a 2000x1200 picture.
+        self.assertEqual(picture_point((100 + 750, 50 + 450), (100, 50), (1000, 600), (2000, 1200)), (1500, 300))
+        self.assertIsNone(picture_point((90, 60), (100, 50), (1000, 600), (2000, 1200)))
+
+    def test_render_scale_is_sharp_and_can_be_overridden(self):
+        from reachy_lego import gui
+
+        with patch.dict(os.environ, {"DISCO_MOO_SCALE": "3"}):
+            self.assertEqual(gui.render_scale(1470), 3.0)
+        with patch.object(gui, "_RENDER_SCALE", 0.0), patch.dict(os.environ, {"DISCO_MOO_SCALE": ""}):
+            self.assertEqual(gui.render_scale(1470), 1.0)
+        with patch.object(gui, "_RENDER_SCALE", 1.0), patch.dict(os.environ, {"DISCO_MOO_SCALE": ""}):
+            self.assertEqual(gui.render_scale(1920), 2.0)
+
     def test_move_library_opens_with_every_move(self):
         from reachy_lego import gui
         from reachy_lego.block_library import MOVES

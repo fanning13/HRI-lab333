@@ -612,7 +612,7 @@ def _view_key(state, message, mode, steps, current, scan_enabled, marks, hide_na
         bool(play.paused),
         bool(play.active),
         play.note,
-        int(play.elapsed * 4),
+        int(play.elapsed * 2),
         VIEW_W,
         VIEW_H,
         _SCROLL_NUDGE,
@@ -803,6 +803,91 @@ def screen_size() -> tuple[int, int]:
     except Exception:
         pass
     return 1280, 800
+
+
+_RENDER_SCALE: float | None = None
+
+
+def render_scale(points_wide: int = 1280) -> float:
+    """Pixels to draw per window point, so the picture is sharp on Retina screens.
+
+    macOS sizes windows in points, and a Retina display has two pixels per
+    point. Drawing only one pixel per point gets stretched and looks blurry.
+    On a 1x screen such as a TV the window is still drawn at up to twice its
+    size, so the display shrinks it and every edge comes out smooth.
+    DISCO_MOO_SCALE overrides the detected value.
+    """
+    global _RENDER_SCALE
+    import os
+    import sys
+
+    override = os.environ.get("DISCO_MOO_SCALE", "").strip()
+    if override:
+        try:
+            return max(1.0, min(4.0, float(override)))
+        except ValueError:
+            pass
+    if _RENDER_SCALE is None:
+        try:
+            from AppKit import NSScreen
+
+            _RENDER_SCALE = float(NSScreen.mainScreen().backingScaleFactor())
+        except Exception:
+            # Without AppKit the window size and pointer cannot be read, so draw
+            # one pixel per point and let OpenCV's click coordinates stand.
+            _RENDER_SCALE = 0.0
+    if _RENDER_SCALE <= 0:
+        return 1.0
+    smooth = min(2.0, 3840 / max(1, points_wide))
+    return max(1.0, _RENDER_SCALE, smooth)
+
+
+def window_points(title: str = "Disco Moo") -> tuple[int, int] | None:
+    """The window's drawing area in points, read from macOS.
+
+    OpenCV's getWindowImageRect reports the picture's own size on a Mac,
+    not the window's, so it cannot tell when the window was resized.
+    """
+    try:
+        from AppKit import NSApplication
+
+        for window in NSApplication.sharedApplication().windows():
+            if str(window.title()) == title:
+                size = window.contentView().frame().size
+                return int(size.width), int(size.height)
+    except Exception:
+        pass
+    return None
+
+
+def picture_point(pointer, frame, content, view=None) -> tuple[int, int] | None:
+    """Turn a screen pointer (points, bottom-left origin) into picture pixels.
+
+    frame is the window's (x, y) on screen, content its (width, height) in
+    points, and view the picture size. Returns None outside the window.
+    """
+    view_w, view_h = view or (VIEW_W, VIEW_H)
+    local_x = pointer[0] - frame[0]
+    local_y = content[1] - (pointer[1] - frame[1])
+    if not (0 <= local_x < content[0] and 0 <= local_y < content[1]):
+        return None
+    return int(local_x * view_w / content[0]), int(local_y * view_h / content[1])
+
+
+def pointer_in_picture(title: str = "Disco Moo") -> tuple[int, int] | None:
+    """Where the mouse is on the drawn picture, read from macOS."""
+    try:
+        from AppKit import NSApplication, NSEvent
+
+        for window in NSApplication.sharedApplication().windows():
+            if str(window.title()) == title:
+                where = NSEvent.mouseLocation()
+                origin = window.frame().origin
+                size = window.contentView().frame().size
+                return picture_point((where.x, where.y), (origin.x, origin.y), (size.width, size.height))
+    except Exception:
+        pass
+    return None
 
 
 def set_view_size(width: int, height: int) -> None:
@@ -2351,6 +2436,11 @@ class DrawnWindow:
             if not _NATIVE_WHEEL:
                 scroll_at_pointer(float(x), float(y))
             return
+        if _RENDER_SCALE:
+            # The picture is drawn larger than the window, so map the pointer ourselves.
+            mapped = pointer_in_picture()
+            if mapped is not None:
+                x, y = mapped
         if event in (cv2.EVENT_MOUSEMOVE, cv2.EVENT_LBUTTONDOWN, cv2.EVENT_LBUTTONUP):
             note_pointer(x, y)
         if event == cv2.EVENT_MOUSEMOVE and self._bar_drag is not None:
@@ -2486,7 +2576,9 @@ class DrawnWindow:
         cv2.namedWindow(title, cv2.WINDOW_NORMAL)
         width, height = screen_size()
         cv2.resizeWindow(title, width, height)
-        set_view_size(width, height)
+        scale = render_scale(width)
+        set_view_size(int(width * scale), int(height * scale))
+        print(f"Drawing at {VIEW_W}x{VIEW_H} pixels ({scale:g}x the window) for a sharp picture.", flush=True)
         cv2.setMouseCallback(title, self._on_mouse)
         self._wheel_monitor = install_wheel_monitor()
         print(
@@ -2554,12 +2646,10 @@ class DrawnWindow:
                 self._program_view = program_view()
                 cv2.imshow(title, image)
                 key = cv2.waitKey(1)
-                try:
-                    _origin_x, _origin_y, window_w, window_h = cv2.getWindowImageRect(title)
-                except cv2.error:
-                    window_w = window_h = 0
-                if window_w >= 640 and window_h >= 480:
-                    set_view_size(window_w, window_h)
+                points = window_points(title)
+                if points is not None and points[0] >= 640 and points[1] >= 480:
+                    scale = render_scale(points[0])
+                    set_view_size(int(points[0] * scale), int(points[1] * scale))
                 if key != -1 and (key & 0xFF) in (27, ord("q")):
                     break
                 if key != -1 and (key & 0xFF) not in (255,):
