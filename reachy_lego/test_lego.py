@@ -510,6 +510,35 @@ class GuiTests(unittest.TestCase):
         x0, y0, x1, y1 = button
         self.assertGreater(y1, y0)
         self.assertTrue(np.any(image[y0 + 4:y1 - 4, x0 + 4:x1 - 4] != image[0, 0]))
+
+    def test_move_library_opens_from_its_button_and_closes(self):
+        from reachy_lego import gui
+        from reachy_lego.block_library import MOVES
+
+        def draw():
+            gui._VIEW_CACHE.clear()
+            return gui.compose_view(AppState.READY, "", "Task 1", None, (), None, "", True)[0]
+
+        gui.toggle_library(False)
+        draw()
+        (name, (x0, y0, x1, y1)), = gui.library_boxes()
+        self.assertEqual(name, "open")
+        self.assertTrue(gui.library_click((x0 + x1) // 2, (y0 + y1) // 2))
+        self.assertTrue(gui.library_open())
+        try:
+            draw()
+            self.assertEqual({key for key, _box in gui._VIDEO_SLOTS}, {m.action_key for m in MOVES})
+            close = dict(gui.library_boxes())["close"]
+            self.assertTrue(gui.library_click(close[0] + 2, close[1] + 2))
+            self.assertFalse(gui.library_open())
+            gui.toggle_library(True)
+            draw()
+            self.assertTrue(gui.library_click(5, 5))  # a click on the dimmed page closes it
+            self.assertFalse(gui.library_open())
+        finally:
+            gui.toggle_library(False)
+            gui._VIEW_CACHE.clear()
+
     def test_dry_run_window_shows_the_sequence_and_records_keys(self):
         try:
             import tkinter
@@ -700,39 +729,6 @@ class TaskTests(unittest.TestCase):
         from reachy_lego.gui import player_boxes
 
         self.assertEqual([action for action, _box in player_boxes()], ["mute", "play", "replay"])
-
-    def test_clicks_map_onto_a_picture_drawn_at_retina_size(self):
-        from reachy_lego.gui import picture_point
-
-        # A 1000x600-point window at (100, 50) showing a 2000x1200 picture.
-        self.assertEqual(picture_point((100 + 750, 50 + 450), (100, 50), (1000, 600), (2000, 1200)), (1500, 300))
-        self.assertIsNone(picture_point((90, 60), (100, 50), (1000, 600), (2000, 1200)))
-
-    def test_render_scale_is_sharp_and_can_be_overridden(self):
-        from reachy_lego import gui
-
-        with patch.dict(os.environ, {"DISCO_MOO_SCALE": "3"}):
-            self.assertEqual(gui.render_scale(1470), 3.0)
-        with patch.object(gui, "_RENDER_SCALE", 0.0), patch.dict(os.environ, {"DISCO_MOO_SCALE": ""}):
-            self.assertEqual(gui.render_scale(1470), 1.0)
-        with patch.object(gui, "_RENDER_SCALE", 1.0), patch.dict(os.environ, {"DISCO_MOO_SCALE": ""}):
-            self.assertEqual(gui.render_scale(1920), 2.0)
-
-    def test_move_library_opens_with_every_move(self):
-        from reachy_lego import gui
-        from reachy_lego.block_library import MOVES
-
-        gui.toggle_library(False)
-        gui.compose_view(AppState.READY, "", "Task 1 · Reverse · Encouraging", None, (), None, "", True)
-        self.assertEqual([name for name, _box in gui.library_boxes()], ["toggle"])
-        try:
-            self.assertTrue(gui.toggle_library())
-            gui.compose_view(AppState.READY, "", "Task 1 · Reverse · Encouraging", None, (), None, "", True)
-            self.assertIn("close", [name for name, _box in gui.library_boxes()])
-            keys = [key for key, _box in gui._VIDEO_SLOTS]
-            self.assertEqual(sorted(keys), sorted(action.action_key for action in MOVES))
-        finally:
-            gui.toggle_library(False)
 
     def test_player_can_pause_replay_and_mute(self):
         import time

@@ -7,7 +7,7 @@ This package does not change the guidance study and does not call a model. The s
 ## What you need
 
 - The Reachy Mini on the same network as your computer. Its daemon is already running on the robot. Do not start a daemon on your laptop.
-- Python 3.10 or newer. The Disco Moo window (blocks, Moo the cow, Move Library) is drawn with OpenCV and Pillow, with or without Tk. Set `DISCO_MOO_TK=1` only if you want the plain Tk facilitator window instead.
+- Python 3.10 or newer. This pyenv 3.11.9 has no Tk, so the window is drawn with OpenCV. Every Python opens this drawn window; set `DISCO_MOO_TK=1` for the plain Tk window instead.
 - One OpenCV install that includes ArUco. Do not install both `opencv-python` and `opencv-contrib-python`.
 
 ## 1. Install
@@ -20,7 +20,7 @@ python -m pip install -r reachy_lego/requirements.txt
 python -c "import cv2; print(cv2.__version__, hasattr(cv2, 'aruco'))"
 ```
 
-The OpenCV check must print `True`. Tk is optional: Disco Moo opens the designed window either way.
+The OpenCV check must print `True`. If the Tk check prints an import error, Disco Moo still opens, using the OpenCV window.
 
 `reachy-mini` 1.12 matches the robot and requires Python 3.11 or newer. On Python 3.10, pip installs 1.8.4 instead. The program still runs. The terminal will warn that the SDK and daemon versions differ.
 
@@ -66,7 +66,7 @@ Facilitator keys, once the window is focused:
 | V | Play or pause the selected move preview. The clip stays muted. |
 | , or . | Previous or next move preview |
 | D | Show or hide the official move ID and marker numbers |
-| L | Open or close Moo's Move Library (every move's video, name, color and code). Clicking **Move Library** does the same. |
+| L | Open or close the Move Library sidebar |
 | H | Switch encouraging hints and neutral notices |
 | I | Opening dance, then the intro movement |
 | F | Final reward dance |
@@ -74,8 +74,9 @@ Facilitator keys, once the window is focused:
 1. Stack the printed markers so Reachy’s camera can see every square. A covered marker is not read.
 2. Press **Scan**, or the **S** key. Holding a marker in view does not start a scan.
 3. The window says **SCANNING**, then lists the actions from top to bottom and Reachy plays them.
-4. Click **Warm-up** (Task 0), **Challenge** (Task 1), or **Bonus** (Task 2), or press 0, 1, or 2. Each task plays one minute of its song on Reachy’s speaker. Task 0 is freestyle. Tasks 1 and 2 compare the stack with the five-move target, say whether the order is right, and leave Scan ready so the group can try again. A mismatch droops the antennas and marks the step.
-5. Press **Esc** or **Q**, or close the window, to quit. **Ctrl+C** in the terminal also stops it.
+4. Click **Task 0**, **Task 1**, or **Task 2** (or press 0, 1, or 2). Each task plays one minute of its song on Reachy’s speaker. Task 0 is freestyle. Tasks 1 and 2 compare the stack with the five-move target, say whether the order is right, and leave Scan ready so the group can try again. A mismatch droops the antennas and marks the step.
+5. Press **L**, or click **Move Library**, to open the sidebar with every move's video and code. Click **Close** or anywhere outside it to close it.
+6. Press **Esc** or **Q**, or close the window, to quit. **Ctrl+C** in the terminal also stops it.
 
 Only one computer should connect at a time.
 
