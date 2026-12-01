@@ -491,7 +491,10 @@ class GuiTests(unittest.TestCase):
             from reachy_lego.gui import compose_view, needs_drawn_window
         except ModuleNotFoundError as exc:
             self.skipTest(str(exc))
-        self.assertEqual(needs_drawn_window(), tkinter.TkVersion < 8.6)
+        with patch.dict(os.environ, {"DISCO_MOO_TK": ""}):
+            self.assertTrue(needs_drawn_window())
+        with patch.dict(os.environ, {"DISCO_MOO_TK": "1"}):
+            self.assertEqual(needs_drawn_window(), tkinter.TkVersion < 8.6)
         image, button = compose_view(
             AppState.SCANNING,
             "Scanning the stack.",

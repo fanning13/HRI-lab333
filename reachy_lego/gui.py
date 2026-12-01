@@ -414,13 +414,17 @@ class LegoApp(tk.Tk if tk is not None else object):
 
 
 def needs_drawn_window() -> bool:
-    """Use the OpenCV window when Tk is missing or too old to paint the layout.
+    """Use the designed Disco Moo window unless DISCO_MOO_TK=1 asks for the plain Tk one.
 
-    Apple's Tk 8.5 paints native buttons and leaves every other widget blank.
+    The drawn window holds the whole student-facing design (blocks, Moo,
+    Move Library). The Tk window is a plain facilitator fallback, and it
+    cannot paint on Apple's Tk 8.5 at all.
     """
-    if tk is None:
+    import os
+
+    if tk is None or tk.TkVersion < 8.6:
         return True
-    return tk.TkVersion < 8.6
+    return os.environ.get("DISCO_MOO_TK", "").strip() != "1"
 
 
 VIEW_W = 1280
@@ -2486,8 +2490,8 @@ class DrawnWindow:
         cv2.setMouseCallback(title, self._on_mouse)
         self._wheel_monitor = install_wheel_monitor()
         print(
-            "Disco Moo is open. Click Task 0, Task 1, or Task 2, or press 0, 1, or 2. "
-            "S scans. Esc closes.",
+            "Disco Moo is open. Click Warm-up, Challenge, or Bonus, or press 0, 1, or 2. "
+            "S scans. L opens the Move Library. Esc closes.",
             flush=True,
         )
         from reachy_lego.audio import bind_speaker_from_motion, play_task_music, stop_task_music, tick_music

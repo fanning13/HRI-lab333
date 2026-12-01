@@ -7,7 +7,7 @@ This package does not change the guidance study and does not call a model. The s
 ## What you need
 
 - The Reachy Mini on the same network as your computer. Its daemon is already running on the robot. Do not start a daemon on your laptop.
-- Python 3.10 or newer. This pyenv 3.11.9 has no Tk, so the window is drawn with OpenCV instead. A Python that includes Tk uses the Tk window.
+- Python 3.10 or newer. The Disco Moo window (blocks, Moo the cow, Move Library) is drawn with OpenCV and Pillow, with or without Tk. Set `DISCO_MOO_TK=1` only if you want the plain Tk facilitator window instead.
 - One OpenCV install that includes ArUco. Do not install both `opencv-python` and `opencv-contrib-python`.
 
 ## 1. Install
@@ -20,7 +20,7 @@ python -m pip install -r reachy_lego/requirements.txt
 python -c "import cv2; print(cv2.__version__, hasattr(cv2, 'aruco'))"
 ```
 
-The OpenCV check must print `True`. If the Tk check prints an import error, Disco Moo still opens, using the OpenCV window.
+The OpenCV check must print `True`. Tk is optional: Disco Moo opens the designed window either way.
 
 `reachy-mini` 1.12 matches the robot and requires Python 3.11 or newer. On Python 3.10, pip installs 1.8.4 instead. The program still runs. The terminal will warn that the SDK and daemon versions differ.
 
