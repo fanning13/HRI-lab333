@@ -544,7 +544,23 @@ def compose_view(
         _blit_camera(image, frame)
         _stamp_ready(image, state)
     _blit_videos(image, mode)
+    _restamp_tab(image, cached[0])
     return image, cached[1]
+
+
+def _restamp_tab(image, drawn) -> None:
+    """Keep the closed Move Library tab on top of the move videos."""
+    if _LIBRARY_OPEN or _LIBRARY_TAB is None:
+        return
+    x0, y0, x1, y1 = _LIBRARY_TAB
+    if x1 <= x0 or y1 <= y0:
+        return
+    mask = np.zeros((y1 - y0, x1 - x0), dtype=np.uint8)
+    radius = (y1 - y0) // 2
+    cv2.rectangle(mask, (radius, 0), (x1 - x0, y1 - y0), 255, -1)
+    cv2.circle(mask, (radius, radius), radius, 255, -1)
+    region = image[y0:y1, x0:x1]
+    region[mask > 0] = drawn[y0:y1, x0:x1][mask > 0]
 
 
 def _compose_stage(
@@ -623,6 +639,7 @@ _VIDEO_SLOTS: list[tuple[str, tuple[int, int, int, int]]] = []
 _SEQUENCE_BOX: tuple[int, int, int, int] | None = None
 _LIBRARY_OPEN = False
 _LIBRARY_BUTTON: tuple[int, int, int, int] | None = None
+_LIBRARY_TAB: tuple[int, int, int, int] | None = None
 _LIBRARY_CLOSE: tuple[int, int, int, int] | None = None
 _LIBRARY_PANEL: tuple[int, int, int, int] | None = None
 
@@ -647,7 +664,7 @@ def library_click(x: int, y: int) -> bool:
         if inside(_LIBRARY_CLOSE) or not inside(_LIBRARY_PANEL):
             toggle_library(False)
         return True
-    if inside(_LIBRARY_BUTTON):
+    if inside(_LIBRARY_BUTTON) or inside(_LIBRARY_TAB):
         toggle_library(True)
         return True
     return False
@@ -656,8 +673,10 @@ def library_click(x: int, y: int) -> bool:
 def library_boxes() -> list[tuple[str, tuple[int, int, int, int]]]:
     """Click targets: the Move Library button, and the close button while open."""
     boxes = []
+    if _LIBRARY_TAB is not None and not _LIBRARY_OPEN:
+        boxes.append(("open", _LIBRARY_TAB))
     if _LIBRARY_BUTTON is not None:
-        boxes.append(("open", _LIBRARY_BUTTON))
+        boxes.append(("hint", _LIBRARY_BUTTON))
     if _LIBRARY_OPEN and _LIBRARY_CLOSE is not None:
         boxes.append(("close", _LIBRARY_CLOSE))
     return boxes
@@ -1040,8 +1059,9 @@ def _compose_mockup(
     _PROGRAM_VIEW = None
     _LESSON_VIEW = None
     _BARS = []
-    global _LIBRARY_BUTTON, _LIBRARY_CLOSE, _LIBRARY_PANEL
+    global _LIBRARY_BUTTON, _LIBRARY_CLOSE, _LIBRARY_PANEL, _LIBRARY_TAB
     _LIBRARY_BUTTON = None
+    _LIBRARY_TAB = None
     _LIBRARY_CLOSE = None
     _LIBRARY_PANEL = None
 
@@ -1134,8 +1154,32 @@ def _compose_mockup(
     )
     if _LIBRARY_OPEN:
         _library_sidebar(Image, ImageDraw, canvas, ink, muted, line, card, code)
+    else:
+        _LIBRARY_TAB = _library_tab(draw)
     bgr = cv2.cvtColor(np.array(canvas), cv2.COLOR_RGB2BGR)
     return bgr, button
+
+
+def _menu_icon(draw, x: int, y: int, size: int, fill) -> None:
+    """Figma's 24px Menu icon: three bars."""
+    bar = max(1, round(size / 12))
+    for row in (0.3, 0.5, 0.7):
+        cy = y + round(size * row)
+        draw.rectangle((x + round(size * 0.15), cy - bar // 2, x + round(size * 0.85), cy - bar // 2 + bar), fill=fill)
+
+
+def _library_tab(draw) -> tuple[int, int, int, int]:
+    """Closed Move Library from the Figma: a black tab on the right edge at y=222."""
+    tab = (VIEW_W - _px(319), _px(222), VIEW_W + _px(30), _px(271))
+    draw.rounded_rectangle(tab, radius=(tab[3] - tab[1]) // 2, fill=(0, 0, 0))
+    _menu_icon(draw, tab[0] + _px(20), tab[1] + _px(12), _px(24), (255, 255, 255))
+    _draw_v(draw, "Reachy Move Library", (tab[0] + _px(54), (tab[1] + tab[3]) // 2), _px(24), "semibold", (255, 255, 255))
+    return (tab[0], tab[1], VIEW_W, tab[3])
+
+
+def _draw_v(draw, text: str, left_middle: tuple[int, int], size: int, weight: str, fill) -> None:
+    """Text whose left edge and vertical middle sit on a point."""
+    draw.text(left_middle, text, font=_font(size, weight), fill=fill, anchor="lm")
 
 
 def _library_sidebar(Image, ImageDraw, canvas, ink, muted, line, card, code) -> None:
@@ -1155,17 +1199,11 @@ def _library_sidebar(Image, ImageDraw, canvas, ink, muted, line, card, code) -> 
     draw.rectangle((x0, 0, VIEW_W, header_h), fill=(0, 0, 0))
     _LIBRARY_PANEL = (x0, 0, VIEW_W, VIEW_H)
 
-    # Hamburger icon, then the title. The icon closes the library.
-    icon_x = x0 + _px(23)
-    title_y = _px(68)
-    bar_w = _px(17)
-    for row in range(3):
-        y = title_y + _px(5) + row * _px(5)
-        draw.rectangle((icon_x, y, icon_x + bar_w, y + max(1, _px(2))), fill=(255, 255, 255))
-    title_font = _font(_px(24), "bold")
-    left, top, right, bottom = title_font.getbbox("Reachy Move Library")
-    _draw(draw, "Reachy Move Library", (icon_x + bar_w + _px(14), title_y + _px(10) - (bottom + top) // 2), _px(24), "bold", (255, 255, 255))
-    _LIBRARY_CLOSE = (icon_x - _px(12), title_y - _px(8), icon_x + bar_w + _px(12), title_y + _px(28))
+    # Menu icon, then the title (Figma 46:482). The icon closes the library.
+    icon = (x0 + _px(20), _px(72))
+    _menu_icon(draw, icon[0], icon[1], _px(24), (255, 255, 255))
+    _draw_v(draw, "Reachy Move Library", (x0 + _px(54), _px(84)), _px(24), "semibold", (255, 255, 255))
+    _LIBRARY_CLOSE = (icon[0] - _px(12), icon[1] - _px(12), icon[0] + _px(36), icon[1] + _px(36))
 
     cols = 2
     pad = _px(38)
@@ -1197,35 +1235,30 @@ def _shadow_card(draw, box, radius, shadow) -> None:
 
 
 def _stepper(draw, x, y, width, task_index, ink, muted, line) -> None:
-    """Task names are buttons. Finish stays a label."""
+    """Figma stepper: words joined by thin lines. The current task is black, the rest gray.
+
+    Task 0, Task 1 and Bonus are buttons. Finish stays a label.
+    """
     global _STEP_BOXES
     labels = ("Task 0", "Task 1", "Bonus", "Finish")
-    font = _font(_px(20), "bold")
-    pad_x = _px(16)
-    pill_h = _px(40)
-    widths = [int(font.getlength(label)) + pad_x * 2 for label in labels]
-    widths[-1] = int(font.getlength(labels[-1]))
+    size = _px(24)
+    font = _font(size, "semibold")
+    widths = [int(font.getlength(label)) for label in labels]
     gaps = 3
     line_w = max(12, (width - sum(widths)) // gaps)
+    mid = y + _px(20)
     cursor = x
     boxes: list[tuple[int, tuple[int, int, int, int]]] = []
     for index, label in enumerate(labels):
+        color = ink if index == task_index else muted
+        _draw_v(draw, label, (cursor, mid), size, "semibold", color)
         if index < 3:
-            box = (cursor, y, cursor + widths[index], y + pill_h)
-            fill = ink if index == task_index else (217, 217, 217)
-            draw.rounded_rectangle(box, radius=pill_h // 2, fill=fill)
-            _centered(draw, label, box, _px(20), "bold", (255, 255, 255) if index == task_index else ink)
-            boxes.append((index, box))
-            cursor += widths[index]
-        else:
-            _draw(draw, label, (cursor, y + _px(6)), _px(20), "bold", muted)
-            cursor += widths[index]
+            boxes.append((index, (cursor - _px(10), mid - _px(22), cursor + widths[index] + _px(10), mid + _px(22))))
+        cursor += widths[index]
         if index < gaps:
-            mid = y + pill_h // 2
-            draw.line((cursor + _px(10), mid, cursor + line_w - _px(10), mid), fill=line, width=max(1, _px(2)))
+            draw.line((cursor + _px(28), mid, cursor + line_w - _px(28), mid), fill=ink, width=max(1, _px(1)))
             cursor += line_w
     _STEP_BOXES = boxes
-
 
 def _scrollbar(
     draw,
@@ -1284,6 +1317,7 @@ def _task_panel(Image, draw, canvas, x, y, width, task_index, ink, muted, line, 
         2: (
             "Read the program, then build the same sequence with your blocks.",
             "Scan it to see if the order is right.",
+            "Check the order before you run it!",
         ),
     }[task_index]
     bottom = max(max_bottom, y + _px(160))
@@ -1619,7 +1653,7 @@ def _lesson_lines() -> list[str]:
     lines: list[str] = []
     for index, key in enumerate(TASK2_TARGET, start=1):
         action = BY_KEY[key]
-        lines.append(f"{index}. {action.label}")
+        lines.append(f"# Block {index} — {action.label}")
         lines.extend(action.motion_code.splitlines())
         lines.append("")
     return lines

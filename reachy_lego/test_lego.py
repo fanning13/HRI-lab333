@@ -521,8 +521,10 @@ class GuiTests(unittest.TestCase):
 
         gui.toggle_library(False)
         draw()
-        (name, (x0, y0, x1, y1)), = gui.library_boxes()
-        self.assertEqual(name, "open")
+        boxes = dict(gui.library_boxes())
+        self.assertEqual(set(boxes), {"open", "hint"})
+        x0, y0, x1, y1 = boxes["open"]
+        self.assertEqual(x1, gui.VIEW_W)  # the closed tab sits on the right edge
         self.assertTrue(gui.library_click((x0 + x1) // 2, (y0 + y1) // 2))
         self.assertTrue(gui.library_open())
         try:
@@ -660,7 +662,7 @@ class TaskTests(unittest.TestCase):
         self.assertEqual(round(sum(fitted_durations(TASK1_TARGET)), 2), TRACK_SPAN["task1"][1])
         self.assertEqual(round(sum(fitted_durations(TASK2_TARGET, 30.0)), 2), TRACK_SPAN["task2"][1])
         lesson = _lesson_lines()
-        self.assertEqual(sum(1 for row in lesson if row.startswith("10. ")), 1)
+        self.assertEqual(sum(1 for row in lesson if row.startswith("# Block 10 ")), 1)
         self.assertIn("antennas.move(", "\n".join(lesson))
         self.assertIn("body.move(yaw=0)", "\n".join(lesson))
         self.assertEqual(place_on_timeline(TASK1_TARGET, MOVE_SECONDS, 0.0), (TASK1_TARGET[0], 0.0))
