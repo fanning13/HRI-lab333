@@ -201,7 +201,7 @@ def judge(part: Part, steps: tuple[BlockAction, ...], hint_style: str, emotion_s
         first = len(keys)
     matched = keys == part.target
     if matched:
-        title = "Task 1" if part.key == "task1" else "Task 2"
+        title = "Task 1" if part.key == "task1" else "Bonus"
         return Plan("none", f"{title} complete! That is the right order.", tuple(marks), True, "match", None)
     hint = encouraging_hint(part.target, first, len(keys)) if hint_style == "encouraging" else neutral_notice(first)
     return Plan("oops", hint, tuple(marks), False, "mismatch", first)

@@ -540,7 +540,7 @@ def compose_view(
         _VIEW_CACHE[key] = (image, button)
         cached = _VIEW_CACHE[key]
     image = cached[0].copy()
-    if frame is not None and not _LIBRARY_OPEN:
+    if frame is not None:
         _blit_camera(image, frame)
         _stamp_ready(image, state)
     _blit_videos(image, mode)
@@ -1139,60 +1139,57 @@ def _compose_mockup(
 
 
 def _library_sidebar(Image, ImageDraw, canvas, ink, muted, line, card, code) -> None:
-    """Move Library: every block's video, name and code, so kids can look a move up."""
+    """Reachy Move Library, as drawn in the Figma: black header, gray panel, a video card per move."""
     global _LIBRARY_CLOSE, _LIBRARY_PANEL, _VIDEO_SLOTS, _SEQUENCE_BOX, _PROGRAM_VIEW, _LESSON_VIEW, _BARS
-    # The page underneath stops playing and scrolling while the library is open.
+    # Only the library's clips play, and the page underneath stops scrolling.
     _VIDEO_SLOTS = []
     _SEQUENCE_BOX = None
     _PROGRAM_VIEW = None
     _LESSON_VIEW = None
     _BARS = []
-    width = min(VIEW_W - _px(80), max(_px(620), int(VIEW_W * 0.4)))
-    x0 = VIEW_W - width
-    scrim = Image.new("RGBA", (VIEW_W, VIEW_H), (0, 0, 0, 0))
-    ImageDraw.Draw(scrim).rectangle((0, 0, x0, VIEW_H), fill=(0, 0, 0, 90))
-    canvas.paste(scrim, (0, 0), scrim)
     draw = ImageDraw.Draw(canvas)
-    draw.rectangle((x0, 0, VIEW_W, VIEW_H), fill=(247, 247, 247))
-    draw.line((x0, 0, x0, VIEW_H), fill=line, width=max(1, _px(2)))
+    width = min(VIEW_W, _px(552))
+    x0 = VIEW_W - width
+    header_h = _px(106)
+    draw.rectangle((x0, 0, VIEW_W, VIEW_H), fill=(229, 229, 229))
+    draw.rectangle((x0, 0, VIEW_W, header_h), fill=(0, 0, 0))
     _LIBRARY_PANEL = (x0, 0, VIEW_W, VIEW_H)
 
-    pad = _px(28)
-    _draw(draw, "Move Library", (x0 + pad, _px(30)), _px(32), "bold", ink)
-    _draw(draw, "Every block Reachy can dance. Find yours by its name.", (x0 + pad, _px(76)), _px(17), "medium", muted)
-    close_w = int(_font(_px(20), "bold").getlength("Close")) + _px(40)
-    close = (VIEW_W - pad - close_w, _px(30), VIEW_W - pad, _px(30) + _px(44))
-    draw.rounded_rectangle(close, radius=(close[3] - close[1]) // 2, fill=(217, 217, 217))
-    _centered(draw, "Close", close, _px(20), "bold", ink)
-    _LIBRARY_CLOSE = close
+    # Hamburger icon, then the title. The icon closes the library.
+    icon_x = x0 + _px(23)
+    title_y = _px(68)
+    bar_w = _px(17)
+    for row in range(3):
+        y = title_y + _px(5) + row * _px(5)
+        draw.rectangle((icon_x, y, icon_x + bar_w, y + max(1, _px(2))), fill=(255, 255, 255))
+    title_font = _font(_px(24), "bold")
+    left, top, right, bottom = title_font.getbbox("Reachy Move Library")
+    _draw(draw, "Reachy Move Library", (icon_x + bar_w + _px(14), title_y + _px(10) - (bottom + top) // 2), _px(24), "bold", (255, 255, 255))
+    _LIBRARY_CLOSE = (icon_x - _px(12), title_y - _px(8), icon_x + bar_w + _px(12), title_y + _px(28))
 
     cols = 2
-    gap = _px(16)
-    top = _px(122)
+    pad = _px(38)
+    gap_x = _px(40)
+    gap_y = _px(40)
+    top_y = header_h + _px(24)
     rows = (len(MOVES) + cols - 1) // cols
-    card_w = (width - pad * 2 - gap * (cols - 1)) // cols
-    card_h = max(_px(120), min(_px(300), (VIEW_H - top - pad - gap * (rows - 1)) // rows))
-    code_size = _px(13)
-    code_rows = 2
-    text_h = _px(30) + code_rows * _px(19) + _px(14)
+    card_w = (width - pad * 2 - gap_x * (cols - 1)) // cols
+    card_h = max(_px(140), min(_px(264), (VIEW_H - top_y - _px(24) - gap_y * (rows - 1)) // rows))
+    name_h = _px(56)
     for index, action in enumerate(MOVES):
         r, c = divmod(index, cols)
-        cx = x0 + pad + c * (card_w + gap)
-        cy = top + r * (card_h + gap)
+        cx = x0 + pad + c * (card_w + gap_x)
+        cy = top_y + r * (card_h + gap_y)
         box = (cx, cy, cx + card_w, cy + card_h)
-        _shadow_card(draw, box, _px(16), (232, 232, 232))
-        draw.rounded_rectangle(box, radius=_px(16), fill=card, outline=line, width=1)
-        well = (cx + _px(10), cy + _px(10), cx + card_w - _px(10), cy + card_h - text_h)
+        draw.rounded_rectangle((box[0], box[1] + _px(4), box[2], box[3] + _px(4)), radius=_px(14), fill=(212, 212, 212))
+        draw.rounded_rectangle(box, radius=_px(14), fill=(255, 255, 255))
+        well = (cx + _px(18), cy + _px(18), cx + card_w - _px(18), cy + card_h - name_h)
         if well[3] - well[1] > 16:
-            draw.rounded_rectangle(well, radius=_px(10), fill=(255, 255, 255), outline=line, width=1)
             _VIDEO_SLOTS.append((action.action_key, well))
-        name_y = well[3] + _px(8)
-        _draw(draw, action.label, (cx + _px(14), name_y), _px(18), "bold", ink)
-        code_y = name_y + _px(28)
-        for row in _move_lines(action)[:code_rows]:
-            _draw_mono(draw, _fit_mono(row, card_w - _px(28), code_size), (cx + _px(14), code_y), code_size, code)
-            code_y += _px(19)
-
+        name_size = _px(19)
+        while name_size > _px(12) and _font(name_size, "semibold").getlength(action.label) > card_w - _px(16):
+            name_size -= 1
+        draw.text((cx + card_w // 2, cy + card_h - name_h // 2 - _px(4)), action.label, font=_font(name_size, "semibold"), fill=(0, 0, 0), anchor="mm")
 
 def _shadow_card(draw, box, radius, shadow) -> None:
     x0, y0, x1, y1 = box
@@ -1202,7 +1199,7 @@ def _shadow_card(draw, box, radius, shadow) -> None:
 def _stepper(draw, x, y, width, task_index, ink, muted, line) -> None:
     """Task names are buttons. Finish stays a label."""
     global _STEP_BOXES
-    labels = ("Task 0", "Task 1", "Task 2", "Finish")
+    labels = ("Task 0", "Task 1", "Bonus", "Finish")
     font = _font(_px(20), "bold")
     pad_x = _px(16)
     pill_h = _px(40)
@@ -1273,7 +1270,7 @@ def _scrollbar(
 
 def _task_panel(Image, draw, canvas, x, y, width, task_index, ink, muted, line, card, shadow, code, hint, max_bottom: int) -> int:
     """Task card under the camera. The description scrolls, and the player stays at the bottom."""
-    global _SEQUENCE_BOX, _LESSON_VIEW
+    global _SEQUENCE_BOX, _LESSON_VIEW, _LIBRARY_BUTTON
     lines = {
         0: (
             "Make up your own dance!",
@@ -1304,10 +1301,11 @@ def _task_panel(Image, draw, canvas, x, y, width, task_index, ink, muted, line, 
     line_h = max(1, _px(18))
     text_h = _px(4) + len(wrapped) * _px(28) + _px(8)
     music_h = _px(148)
+    hint_h = _px(40)
     view_top = y + _px(52)
     floor = bottom - _px(14)
     music_y = max(view_top, floor - music_h)
-    view_bottom = music_y - _px(10)
+    view_bottom = music_y - _px(10) - hint_h
     if view_bottom - view_top < _px(36):
         view_bottom = min(floor, view_top + _px(36))
         music_y = view_bottom + _px(8)
@@ -1368,6 +1366,14 @@ def _task_panel(Image, draw, canvas, x, y, width, task_index, ink, muted, line, 
         muted,
         line,
     )
+    # Figma: "Need a hint? / Take a look at Reachy move library" opens the sidebar.
+    hint_y = view_bottom + _px(4)
+    hint_x = x + _px(18)
+    _draw(draw, "Need a hint?", (hint_x, hint_y), _px(14), "semibold", hint)
+    link = "Take a look at Reachy move library"
+    _draw(draw, link, (hint_x, hint_y + _px(17)), _px(14), "regular", hint)
+    link_w = int(_font(_px(14), "regular").getlength(link))
+    _LIBRARY_BUTTON = (hint_x - _px(4), hint_y - _px(4), hint_x + link_w + _px(4), hint_y + _px(36))
     _music_bar(draw, x + _px(18), music_y, width - _px(36), task_index)
     return bottom
 
@@ -1482,7 +1488,7 @@ def _program_panel(
     code,
     marks=(),
 ) -> None:
-    global _PROGRAM_VIEW, _VIDEO_SLOTS, _LIBRARY_BUTTON
+    global _PROGRAM_VIEW, _VIDEO_SLOTS
     bottom = max(bottom, y + _px(120))
     notice = _program_notice(message)
     notice_rows = _wrap_px(notice, _font(_px(16), "bold"), width - _px(42)) if notice else []
@@ -1490,12 +1496,6 @@ def _program_panel(
     _shadow_card(draw, box, _px(20), shadow)
     draw.rounded_rectangle(box, radius=_px(20), fill=card, outline=line, width=1)
     _draw(draw, "Moo’s Program", (x + _px(21), y + _px(16)), _px(22), "bold", muted)
-    lib_label = "Move Library"
-    lib_w = int(_font(_px(17), "bold").getlength(lib_label)) + _px(36)
-    lib = (x + width - _px(21) - lib_w, y + _px(12), x + width - _px(21), y + _px(12) + _px(36))
-    draw.rounded_rectangle(lib, radius=(lib[3] - lib[1]) // 2, fill=(217, 217, 217))
-    _centered(draw, lib_label, lib, _px(17), "bold", ink)
-    _LIBRARY_BUTTON = lib
     cursor = y + _px(56)
     if notice_rows:
         color = _notice_color(notice, ink)
@@ -1521,12 +1521,12 @@ def _program_panel(
             kind="program",
         )
         return
-    card_h = _px(156) if not hide_names else _px(96)
+    card_h = _px(156)
     gap = _px(12)
     viewport = view_bottom - view_top
     scroll = program_scroll(len(steps), current, viewport, card_h, gap, _SCROLL_NUDGE)
     card_w = width - _px(42)
-    video_w = min(_px(124), max(_px(64), card_w // 4))
+    video_w = min(_px(92), max(_px(64), card_w // 4))
     text_w = card_w - video_w - _px(36)
     from PIL import ImageDraw as PilDraw
 
@@ -1546,36 +1546,22 @@ def _program_panel(
         tile = Image.new("RGB", (card_w, card_h), fill)
         tile_draw = PilDraw.Draw(tile)
         tile_draw.rounded_rectangle((0, 0, card_w - 1, card_h - 1), radius=_px(16), fill=fill, outline=line, width=1)
-        # Step number, then the move name, so the order reads top to bottom.
-        badge = (_px(14), _px(12), _px(14) + _px(28), _px(12) + _px(28))
-        tile_draw.ellipse(badge, fill=ink)
-        _centered(tile_draw, str(index + 1), badge, _px(15), "bold", (255, 255, 255))
-        title = "Hidden move" if hide_names else step.label
-        _draw(tile_draw, title, (badge[2] + _px(10), _px(14)), _px(18), "bold", ink)
+        title = f"Step {index + 1}" if hide_names else step.label
+        tile_draw_text = title
+        _draw(tile_draw, tile_draw_text, (_px(16), _px(12)), _px(15), "semibold", ink)
         tag = "Right" if mark == "match" else "Not this one" if mark in {"wrong", "extra"} else ""
         if tag:
             tag_color = (18, 122, 58) if mark == "match" else (176, 42, 42)
-            tag_font = _font(_px(14), "bold")
-            tag_w = int(tag_font.getlength(tag)) + _px(22)
-            tag_box = (text_w + _px(16) - tag_w, _px(13), text_w + _px(16), _px(13) + _px(26))
-            tile_draw.rounded_rectangle(tag_box, radius=_px(13), fill=(255, 255, 255))
-            _centered(tile_draw, tag, tag_box, _px(14), "bold", tag_color)
+            tag_w = int(_font(_px(14), "bold").getlength(tag))
+            _draw(tile_draw, tag, (text_w - tag_w, _px(14)), _px(14), "bold", tag_color)
         if not hide_names:
             detail = _wrap_px(step.description, _font(_px(14), "regular"), text_w)[:1]
             if detail:
-                _draw(tile_draw, detail[0], (_px(16), _px(48)), _px(14), "regular", muted)
-            rows = _move_lines(step)[:3]
-            code_size = _px(14)
-            line_h = _px(21)
-            code_box = (_px(14), _px(76), _px(16) + text_w, _px(76) + _px(14) + line_h * max(1, len(rows)))
-            code_box = (code_box[0], code_box[1], code_box[2], min(code_box[3], card_h - _px(12)))
-            tile_draw.rounded_rectangle(code_box, radius=_px(10), fill=(255, 255, 255), outline=line, width=1)
-            code_y = code_box[1] + _px(8)
-            for row in rows:
-                if code_y + line_h > code_box[3]:
-                    break
-                _draw_mono(tile_draw, _fit_mono(row, text_w - _px(20), code_size), (code_box[0] + _px(12), code_y), code_size, code)
-                code_y += line_h
+                _draw(tile_draw, detail[0], (_px(16), _px(38)), _px(14), "regular", ink)
+            code_y = _px(62)
+            for row in _move_lines(step)[:3]:
+                _draw_mono(tile_draw, _fit_mono(row, text_w, _px(13)), (_px(16), code_y), _px(13), code)
+                code_y += _px(18)
         well = (card_w - video_w - _px(10), _px(12), card_w - _px(10), card_h - _px(12))
         tile_draw.rounded_rectangle(well, radius=_px(10), fill=(255, 255, 255))
         src_top = max(0, view_top - row_y)
@@ -2213,7 +2199,7 @@ class DrawnWindow:
         cv2.setMouseCallback(title, self._on_mouse)
         self._wheel_monitor = install_wheel_monitor()
         print(
-            "Disco Moo is open. Click Task 0, Task 1, or Task 2, or press 0, 1, or 2. "
+            "Disco Moo is open. Click Task 0, Task 1, or Bonus, or press 0, 1, or 2. "
             "S scans. L opens the Move Library. Esc closes.",
             flush=True,
         )

@@ -59,7 +59,7 @@ Facilitator keys, once the window is focused:
 | S | Scan the stack |
 | 0 | Task 0, freestyle. Any order. The top block plays first. |
 | 1 | Task 1, reverse programming. Watch the five-move dance, then rebuild it. |
-| 2 | Task 2, programming. Build the program shown on screen. |
+| 2 | Bonus, programming. Build the program shown on screen. |
 | ] or N | Next task |
 | [ or B | Previous task |
 | R | Replay the target dance slowly, step numbers only, up to 3 times |
@@ -74,8 +74,8 @@ Facilitator keys, once the window is focused:
 1. Stack the printed markers so Reachy’s camera can see every square. A covered marker is not read.
 2. Press **Scan**, or the **S** key. Holding a marker in view does not start a scan.
 3. The window says **SCANNING**, then lists the actions from top to bottom and Reachy plays them.
-4. Click **Task 0**, **Task 1**, or **Task 2** (or press 0, 1, or 2). Each task plays one minute of its song on Reachy’s speaker. Task 0 is freestyle. Tasks 1 and 2 compare the stack with the five-move target, say whether the order is right, and leave Scan ready so the group can try again. A mismatch droops the antennas and marks the step.
-5. Press **L**, or click **Move Library**, to open the sidebar with every move's video and code. Click **Close** or anywhere outside it to close it.
+4. Click **Task 0**, **Task 1**, or **Bonus** (or press 0, 1, or 2). Each task plays one minute of its song on Reachy’s speaker. Task 0 is freestyle. Task 1 and Bonus compare the stack with the five-move target, say whether the order is right, and leave Scan ready so the group can try again. A mismatch droops the antennas and marks the step.
+5. Press **L**, or click **Take a look at Reachy move library** under Your Task, to open the Reachy Move Library. Click the ≡ icon, press L, or click outside it to close it.
 6. Press **Esc** or **Q**, or close the window, to quit. **Ctrl+C** in the terminal also stops it.
 
 Only one computer should connect at a time.
@@ -99,9 +99,9 @@ Dictionary `DICT_6X6_250`.
 
 Each pair is the same official dance, so either marker plays that move. The on-screen line is the first line of a sample taken from the recording. The window also shows the antennas and body values from that same sample. Press **D** for the official move ID. Nothing on screen is run as code.
 
-Task 1 and Task 2 ask for Ear to shoulder, Grid snap, Rectangle, Pendulum, then Peekaboo.
+Task 1 and Bonus ask for Ear to shoulder, Grid snap, Rectangle, Pendulum, then Peekaboo.
 
-Task music is read from `reachy_lego/music` and is not modified. Each task plays the first minute on the Reachy Mini speaker: Task 0 is Stayin' Alive, Task 1 is I'm Every Woman, and Task 2 is Funkytown. The player shows the title, the waveform, and how far the minute has gone. A missing file is named on screen and the moves still run. Move previews stream from `tfrere/reachy-mini-move-previews` and are not stored here, because that dataset does not publish a reuse license.
+Task music is read from `reachy_lego/music` and is not modified. Each task plays the first minute on the Reachy Mini speaker: Task 0 is Stayin' Alive, Task 1 is I'm Every Woman, and Bonus is Funkytown. The player shows the title, the waveform, and how far the minute has gone. A missing file is named on screen and the moves still run. Move previews stream from `tfrere/reachy-mini-move-previews` and are not stored here, because that dataset does not publish a reuse license.
 
 Session rows are appended to `reachy_lego/logs/disco_moo.csv`. A scan that cannot be read is logged as `scan_fail`. A stack that runs and does not match is logged as `mismatch`.
 
