@@ -446,12 +446,12 @@ _FONT_PATH = "/System/Library/Fonts/Avenir Next.ttc"
 _MONO_PATH = "/System/Library/Fonts/Menlo.ttc"
 _FONT_INDEX = {"heavy": 8, "bold": 0, "demi": 2, "medium": 5, "regular": 7, "semibold": 2}
 _INTER = {
-    "heavy": "Inter-Bold.otf",
-    "bold": "Inter-Bold.otf",
-    "demi": "Inter-SemiBold.otf",
-    "semibold": "Inter-SemiBold.otf",
-    "medium": "Inter-Medium.otf",
-    "regular": "Inter-Regular.otf",
+    "heavy": "Inter-Bold.ttf",
+    "bold": "Inter-Bold.ttf",
+    "demi": "Inter-SemiBold.ttf",
+    "semibold": "Inter-SemiBold.ttf",
+    "medium": "Inter-Medium.ttf",
+    "regular": "Inter-Regular.ttf",
 }
 _FONTS: dict[tuple[int, str], object] = {}
 
@@ -1755,7 +1755,11 @@ def _font(size: int, weight: str):
         return cached
     from PIL import ImageFont
 
-    inter = Path.home() / "Library" / "Fonts" / _INTER.get(weight, "Inter-Regular.otf")
+    name = _INTER.get(weight, "Inter-Regular.ttf")
+    # Inter is the Figma's font. It ships in reachy_lego/fonts (SIL OFL 1.1).
+    inter = Path(__file__).resolve().parent / "fonts" / name
+    if not inter.is_file():
+        inter = Path.home() / "Library" / "Fonts" / name
     try:
         if inter.is_file():
             font = ImageFont.truetype(str(inter), size)
