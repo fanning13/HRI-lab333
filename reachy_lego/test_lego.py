@@ -491,7 +491,10 @@ class GuiTests(unittest.TestCase):
             from reachy_lego.gui import compose_view, needs_drawn_window
         except ModuleNotFoundError as exc:
             self.skipTest(str(exc))
-        self.assertEqual(needs_drawn_window(), tkinter.TkVersion < 8.6)
+        with patch.dict(os.environ, {"DISCO_MOO_TK": ""}):
+            self.assertTrue(needs_drawn_window())
+        with patch.dict(os.environ, {"DISCO_MOO_TK": "1"}):
+            self.assertEqual(needs_drawn_window(), tkinter.TkVersion < 8.6)
         image, button = compose_view(
             AppState.SCANNING,
             "Scanning the stack.",
@@ -507,6 +510,37 @@ class GuiTests(unittest.TestCase):
         x0, y0, x1, y1 = button
         self.assertGreater(y1, y0)
         self.assertTrue(np.any(image[y0 + 4:y1 - 4, x0 + 4:x1 - 4] != image[0, 0]))
+
+    def test_move_library_opens_from_its_button_and_closes(self):
+        from reachy_lego import gui
+        from reachy_lego.block_library import MOVES
+
+        def draw():
+            gui._VIEW_CACHE.clear()
+            return gui.compose_view(AppState.READY, "", "Task 1", None, (), None, "", True)[0]
+
+        gui.toggle_library(False)
+        draw()
+        boxes = dict(gui.library_boxes())
+        self.assertEqual(set(boxes), {"open", "hint"})
+        x0, y0, x1, y1 = boxes["open"]
+        self.assertEqual(x1, gui.VIEW_W)  # the closed tab sits on the right edge
+        self.assertTrue(gui.library_click((x0 + x1) // 2, (y0 + y1) // 2))
+        self.assertTrue(gui.library_open())
+        try:
+            draw()
+            self.assertEqual({key for key, _box in gui._VIDEO_SLOTS}, {m.action_key for m in MOVES})
+            close = dict(gui.library_boxes())["close"]
+            self.assertTrue(gui.library_click(close[0] + 2, close[1] + 2))
+            self.assertFalse(gui.library_open())
+            gui.toggle_library(True)
+            draw()
+            self.assertTrue(gui.library_click(5, 5))  # a click on the dimmed page closes it
+            self.assertFalse(gui.library_open())
+        finally:
+            gui.toggle_library(False)
+            gui._VIEW_CACHE.clear()
+
     def test_dry_run_window_shows_the_sequence_and_records_keys(self):
         try:
             import tkinter
@@ -628,7 +662,7 @@ class TaskTests(unittest.TestCase):
         self.assertEqual(round(sum(fitted_durations(TASK1_TARGET)), 2), TRACK_SPAN["task1"][1])
         self.assertEqual(round(sum(fitted_durations(TASK2_TARGET, 30.0)), 2), TRACK_SPAN["task2"][1])
         lesson = _lesson_lines()
-        self.assertEqual(sum(1 for row in lesson if row.startswith("10. ")), 1)
+        self.assertEqual(sum(1 for row in lesson if row.startswith("# Block 10 ")), 1)
         self.assertIn("antennas.move(", "\n".join(lesson))
         self.assertIn("body.move(yaw=0)", "\n".join(lesson))
         self.assertEqual(place_on_timeline(TASK1_TARGET, MOVE_SECONDS, 0.0), (TASK1_TARGET[0], 0.0))

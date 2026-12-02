@@ -413,13 +413,16 @@ class LegoApp(tk.Tk if tk is not None else object):
 
 
 def needs_drawn_window() -> bool:
-    """Use the OpenCV window when Tk is missing or too old to paint the layout.
+    """Use the designed Disco Moo window unless DISCO_MOO_TK=1 asks for the plain Tk one.
 
-    Apple's Tk 8.5 paints native buttons and leaves every other widget blank.
+    The drawn window holds the whole student-facing design, including the Move
+    Library. The Tk window is a plain fallback and cannot paint on Apple's Tk 8.5.
     """
-    if tk is None:
+    import os
+
+    if tk is None or tk.TkVersion < 8.6:
         return True
-    return tk.TkVersion < 8.6
+    return os.environ.get("DISCO_MOO_TK", "").strip() != "1"
 
 
 VIEW_W = 1280
@@ -443,12 +446,12 @@ _FONT_PATH = "/System/Library/Fonts/Avenir Next.ttc"
 _MONO_PATH = "/System/Library/Fonts/Menlo.ttc"
 _FONT_INDEX = {"heavy": 8, "bold": 0, "demi": 2, "medium": 5, "regular": 7, "semibold": 2}
 _INTER = {
-    "heavy": "Inter-Bold.otf",
-    "bold": "Inter-Bold.otf",
-    "demi": "Inter-SemiBold.otf",
-    "semibold": "Inter-SemiBold.otf",
-    "medium": "Inter-Medium.otf",
-    "regular": "Inter-Regular.otf",
+    "heavy": "Inter-Bold.ttf",
+    "bold": "Inter-Bold.ttf",
+    "demi": "Inter-SemiBold.ttf",
+    "semibold": "Inter-SemiBold.ttf",
+    "medium": "Inter-Medium.ttf",
+    "regular": "Inter-Regular.ttf",
 }
 _FONTS: dict[tuple[int, str], object] = {}
 
@@ -541,7 +544,23 @@ def compose_view(
         _blit_camera(image, frame)
         _stamp_ready(image, state)
     _blit_videos(image, mode)
+    _restamp_tab(image, cached[0])
     return image, cached[1]
+
+
+def _restamp_tab(image, drawn) -> None:
+    """Keep the closed Move Library tab on top of the move videos."""
+    if _LIBRARY_OPEN or _LIBRARY_TAB is None:
+        return
+    x0, y0, x1, y1 = _LIBRARY_TAB
+    if x1 <= x0 or y1 <= y0:
+        return
+    mask = np.zeros((y1 - y0, x1 - x0), dtype=np.uint8)
+    radius = (y1 - y0) // 2
+    cv2.rectangle(mask, (radius, 0), (x1 - x0, y1 - y0), 255, -1)
+    cv2.circle(mask, (radius, radius), radius, 255, -1)
+    region = image[y0:y1, x0:x1]
+    region[mask > 0] = drawn[y0:y1, x0:x1][mask > 0]
 
 
 def _compose_stage(
@@ -612,11 +631,57 @@ def _view_key(state, message, mode, steps, current, scan_enabled, marks, hide_na
         VIEW_H,
         _SCROLL_NUDGE,
         _LESSON_NUDGE,
+        _LIBRARY_OPEN,
     )
 
 
 _VIDEO_SLOTS: list[tuple[str, tuple[int, int, int, int]]] = []
 _SEQUENCE_BOX: tuple[int, int, int, int] | None = None
+_LIBRARY_OPEN = False
+_LIBRARY_BUTTON: tuple[int, int, int, int] | None = None
+_LIBRARY_TAB: tuple[int, int, int, int] | None = None
+_LIBRARY_CLOSE: tuple[int, int, int, int] | None = None
+_LIBRARY_PANEL: tuple[int, int, int, int] | None = None
+
+
+def library_open() -> bool:
+    return _LIBRARY_OPEN
+
+
+def toggle_library(value: bool | None = None) -> bool:
+    """Open or close the Move Library sidebar. Returns the new state."""
+    global _LIBRARY_OPEN
+    _LIBRARY_OPEN = (not _LIBRARY_OPEN) if value is None else bool(value)
+    return _LIBRARY_OPEN
+
+
+def library_click(x: int, y: int) -> bool:
+    """Handle a click for the library. True when the library used the click."""
+    def inside(box):
+        return box is not None and box[0] <= x < box[2] and box[1] <= y < box[3]
+
+    if _LIBRARY_OPEN:
+        if inside(_LIBRARY_CLOSE) or not inside(_LIBRARY_PANEL):
+            toggle_library(False)
+        return True
+    if inside(_LIBRARY_BUTTON) or inside(_LIBRARY_TAB):
+        toggle_library(True)
+        return True
+    return False
+
+
+def library_boxes() -> list[tuple[str, tuple[int, int, int, int]]]:
+    """Click targets: the Move Library button, and the close button while open."""
+    boxes = []
+    if _LIBRARY_TAB is not None and not _LIBRARY_OPEN:
+        boxes.append(("open", _LIBRARY_TAB))
+    if _LIBRARY_BUTTON is not None:
+        boxes.append(("hint", _LIBRARY_BUTTON))
+    if _LIBRARY_OPEN and _LIBRARY_CLOSE is not None:
+        boxes.append(("close", _LIBRARY_CLOSE))
+    return boxes
+
+
 _PROGRAM_VIEW: tuple[int, int, int, int] | None = None
 _CAMERA_BOX: tuple[int, int, int, int] | None = None
 _CAMERA_INNER: tuple[int, int, int, int] | None = None
@@ -994,6 +1059,11 @@ def _compose_mockup(
     _PROGRAM_VIEW = None
     _LESSON_VIEW = None
     _BARS = []
+    global _LIBRARY_BUTTON, _LIBRARY_CLOSE, _LIBRARY_PANEL, _LIBRARY_TAB
+    _LIBRARY_BUTTON = None
+    _LIBRARY_TAB = None
+    _LIBRARY_CLOSE = None
+    _LIBRARY_PANEL = None
 
     margin = _px(34)
     bottom = VIEW_H - _px(16)
@@ -1082,9 +1152,82 @@ def _compose_mockup(
         code,
         marks,
     )
+    if _LIBRARY_OPEN:
+        _library_sidebar(Image, ImageDraw, canvas, ink, muted, line, card, code)
+    else:
+        _LIBRARY_TAB = _library_tab(draw)
     bgr = cv2.cvtColor(np.array(canvas), cv2.COLOR_RGB2BGR)
     return bgr, button
 
+
+def _menu_icon(draw, x: int, y: int, size: int, fill) -> None:
+    """Figma's 24px Menu icon: three bars."""
+    bar = max(1, round(size / 12))
+    for row in (0.3, 0.5, 0.7):
+        cy = y + round(size * row)
+        draw.rectangle((x + round(size * 0.15), cy - bar // 2, x + round(size * 0.85), cy - bar // 2 + bar), fill=fill)
+
+
+def _library_tab(draw) -> tuple[int, int, int, int]:
+    """Closed Move Library from the Figma: a black tab on the right edge at y=222."""
+    tab = (VIEW_W - _px(319), _px(222), VIEW_W + _px(30), _px(271))
+    draw.rounded_rectangle(tab, radius=(tab[3] - tab[1]) // 2, fill=(0, 0, 0))
+    _menu_icon(draw, tab[0] + _px(20), tab[1] + _px(12), _px(24), (255, 255, 255))
+    _draw_v(draw, "Reachy Move Library", (tab[0] + _px(54), (tab[1] + tab[3]) // 2), _px(24), "semibold", (255, 255, 255))
+    return (tab[0], tab[1], VIEW_W, tab[3])
+
+
+def _draw_v(draw, text: str, left_middle: tuple[int, int], size: int, weight: str, fill) -> None:
+    """Text whose left edge and vertical middle sit on a point."""
+    draw.text(left_middle, text, font=_font(size, weight), fill=fill, anchor="lm")
+
+
+def _library_sidebar(Image, ImageDraw, canvas, ink, muted, line, card, code) -> None:
+    """Reachy Move Library, as drawn in the Figma: black header, gray panel, a video card per move."""
+    global _LIBRARY_CLOSE, _LIBRARY_PANEL, _VIDEO_SLOTS, _SEQUENCE_BOX, _PROGRAM_VIEW, _LESSON_VIEW, _BARS
+    # Only the library's clips play, and the page underneath stops scrolling.
+    _VIDEO_SLOTS = []
+    _SEQUENCE_BOX = None
+    _PROGRAM_VIEW = None
+    _LESSON_VIEW = None
+    _BARS = []
+    draw = ImageDraw.Draw(canvas)
+    width = min(VIEW_W, _px(552))
+    x0 = VIEW_W - width
+    header_h = _px(106)
+    draw.rectangle((x0, 0, VIEW_W, VIEW_H), fill=(229, 229, 229))
+    draw.rectangle((x0, 0, VIEW_W, header_h), fill=(0, 0, 0))
+    _LIBRARY_PANEL = (x0, 0, VIEW_W, VIEW_H)
+
+    # Menu icon, then the title (Figma 46:482). The icon closes the library.
+    icon = (x0 + _px(20), _px(72))
+    _menu_icon(draw, icon[0], icon[1], _px(24), (255, 255, 255))
+    _draw_v(draw, "Reachy Move Library", (x0 + _px(54), _px(84)), _px(24), "semibold", (255, 255, 255))
+    _LIBRARY_CLOSE = (icon[0] - _px(12), icon[1] - _px(12), icon[0] + _px(36), icon[1] + _px(36))
+
+    cols = 2
+    pad = _px(38)
+    gap_x = _px(40)
+    gap_y = _px(40)
+    top_y = header_h + _px(24)
+    rows = (len(MOVES) + cols - 1) // cols
+    card_w = (width - pad * 2 - gap_x * (cols - 1)) // cols
+    card_h = max(_px(140), min(_px(264), (VIEW_H - top_y - _px(24) - gap_y * (rows - 1)) // rows))
+    name_h = _px(56)
+    for index, action in enumerate(MOVES):
+        r, c = divmod(index, cols)
+        cx = x0 + pad + c * (card_w + gap_x)
+        cy = top_y + r * (card_h + gap_y)
+        box = (cx, cy, cx + card_w, cy + card_h)
+        draw.rounded_rectangle((box[0], box[1] + _px(4), box[2], box[3] + _px(4)), radius=_px(14), fill=(212, 212, 212))
+        draw.rounded_rectangle(box, radius=_px(14), fill=(255, 255, 255))
+        well = (cx + _px(18), cy + _px(18), cx + card_w - _px(18), cy + card_h - name_h)
+        if well[3] - well[1] > 16:
+            _VIDEO_SLOTS.append((action.action_key, well))
+        name_size = _px(19)
+        while name_size > _px(12) and _font(name_size, "semibold").getlength(action.label) > card_w - _px(16):
+            name_size -= 1
+        draw.text((cx + card_w // 2, cy + card_h - name_h // 2 - _px(4)), action.label, font=_font(name_size, "semibold"), fill=(0, 0, 0), anchor="mm")
 
 def _shadow_card(draw, box, radius, shadow) -> None:
     x0, y0, x1, y1 = box
@@ -1092,35 +1235,30 @@ def _shadow_card(draw, box, radius, shadow) -> None:
 
 
 def _stepper(draw, x, y, width, task_index, ink, muted, line) -> None:
-    """Task names are buttons. Finish stays a label."""
+    """Figma stepper: words joined by thin lines. The current task is black, the rest gray.
+
+    Task 0, Task 1 and Bonus are buttons. Finish stays a label.
+    """
     global _STEP_BOXES
-    labels = ("Task 0", "Task 1", "Task 2", "Finish")
-    font = _font(_px(20), "bold")
-    pad_x = _px(16)
-    pill_h = _px(40)
-    widths = [int(font.getlength(label)) + pad_x * 2 for label in labels]
-    widths[-1] = int(font.getlength(labels[-1]))
+    labels = ("Task 0", "Task 1", "Bonus", "Finish")
+    size = _px(24)
+    font = _font(size, "semibold")
+    widths = [int(font.getlength(label)) for label in labels]
     gaps = 3
     line_w = max(12, (width - sum(widths)) // gaps)
+    mid = y + _px(20)
     cursor = x
     boxes: list[tuple[int, tuple[int, int, int, int]]] = []
     for index, label in enumerate(labels):
+        color = ink if index == task_index else muted
+        _draw_v(draw, label, (cursor, mid), size, "semibold", color)
         if index < 3:
-            box = (cursor, y, cursor + widths[index], y + pill_h)
-            fill = ink if index == task_index else (217, 217, 217)
-            draw.rounded_rectangle(box, radius=pill_h // 2, fill=fill)
-            _centered(draw, label, box, _px(20), "bold", (255, 255, 255) if index == task_index else ink)
-            boxes.append((index, box))
-            cursor += widths[index]
-        else:
-            _draw(draw, label, (cursor, y + _px(6)), _px(20), "bold", muted)
-            cursor += widths[index]
+            boxes.append((index, (cursor - _px(10), mid - _px(22), cursor + widths[index] + _px(10), mid + _px(22))))
+        cursor += widths[index]
         if index < gaps:
-            mid = y + pill_h // 2
-            draw.line((cursor + _px(10), mid, cursor + line_w - _px(10), mid), fill=line, width=max(1, _px(2)))
+            draw.line((cursor + _px(28), mid, cursor + line_w - _px(28), mid), fill=ink, width=max(1, _px(1)))
             cursor += line_w
     _STEP_BOXES = boxes
-
 
 def _scrollbar(
     draw,
@@ -1165,7 +1303,7 @@ def _scrollbar(
 
 def _task_panel(Image, draw, canvas, x, y, width, task_index, ink, muted, line, card, shadow, code, hint, max_bottom: int) -> int:
     """Task card under the camera. The description scrolls, and the player stays at the bottom."""
-    global _SEQUENCE_BOX, _LESSON_VIEW
+    global _SEQUENCE_BOX, _LESSON_VIEW, _LIBRARY_BUTTON
     lines = {
         0: (
             "Make up your own dance!",
@@ -1179,6 +1317,7 @@ def _task_panel(Image, draw, canvas, x, y, width, task_index, ink, muted, line, 
         2: (
             "Read the program, then build the same sequence with your blocks.",
             "Scan it to see if the order is right.",
+            "Check the order before you run it!",
         ),
     }[task_index]
     bottom = max(max_bottom, y + _px(160))
@@ -1196,10 +1335,11 @@ def _task_panel(Image, draw, canvas, x, y, width, task_index, ink, muted, line, 
     line_h = max(1, _px(18))
     text_h = _px(4) + len(wrapped) * _px(28) + _px(8)
     music_h = _px(148)
+    hint_h = _px(40)
     view_top = y + _px(52)
     floor = bottom - _px(14)
     music_y = max(view_top, floor - music_h)
-    view_bottom = music_y - _px(10)
+    view_bottom = music_y - _px(10) - hint_h
     if view_bottom - view_top < _px(36):
         view_bottom = min(floor, view_top + _px(36))
         music_y = view_bottom + _px(8)
@@ -1260,6 +1400,14 @@ def _task_panel(Image, draw, canvas, x, y, width, task_index, ink, muted, line, 
         muted,
         line,
     )
+    # Figma: "Need a hint? / Take a look at Reachy move library" opens the sidebar.
+    hint_y = view_bottom + _px(4)
+    hint_x = x + _px(18)
+    _draw(draw, "Need a hint?", (hint_x, hint_y), _px(14), "semibold", hint)
+    link = "Take a look at Reachy move library"
+    _draw(draw, link, (hint_x, hint_y + _px(17)), _px(14), "regular", hint)
+    link_w = int(_font(_px(14), "regular").getlength(link))
+    _LIBRARY_BUTTON = (hint_x - _px(4), hint_y - _px(4), hint_x + link_w + _px(4), hint_y + _px(36))
     _music_bar(draw, x + _px(18), music_y, width - _px(36), task_index)
     return bottom
 
@@ -1446,7 +1594,7 @@ def _program_panel(
                 _draw(tile_draw, detail[0], (_px(16), _px(38)), _px(14), "regular", ink)
             code_y = _px(62)
             for row in _move_lines(step)[:3]:
-                _draw_mono(tile_draw, row, (_px(16), code_y), _px(13), code)
+                _draw_mono(tile_draw, _fit_mono(row, text_w, _px(13)), (_px(16), code_y), _px(13), code)
                 code_y += _px(18)
         well = (card_w - video_w - _px(10), _px(12), card_w - _px(10), card_h - _px(12))
         tile_draw.rounded_rectangle(well, radius=_px(10), fill=(255, 255, 255))
@@ -1505,7 +1653,7 @@ def _lesson_lines() -> list[str]:
     lines: list[str] = []
     for index, key in enumerate(TASK2_TARGET, start=1):
         action = BY_KEY[key]
-        lines.append(f"{index}. {action.label}")
+        lines.append(f"# Block {index} — {action.label}")
         lines.extend(action.motion_code.splitlines())
         lines.append("")
     return lines
@@ -1641,7 +1789,11 @@ def _font(size: int, weight: str):
         return cached
     from PIL import ImageFont
 
-    inter = Path.home() / "Library" / "Fonts" / _INTER.get(weight, "Inter-Regular.otf")
+    name = _INTER.get(weight, "Inter-Regular.ttf")
+    # Inter is the Figma's font. It ships in reachy_lego/fonts (SIL OFL 1.1).
+    inter = Path(__file__).resolve().parent / "fonts" / name
+    if not inter.is_file():
+        inter = Path.home() / "Library" / "Fonts" / name
     try:
         if inter.is_file():
             font = ImageFont.truetype(str(inter), size)
@@ -1658,6 +1810,10 @@ def _draw(draw, text: str, origin: tuple[int, int], size: int, weight: str, fill
 
 
 def _draw_mono(draw, text: str, origin: tuple[int, int], size: int, fill) -> None:
+    draw.text(origin, text, font=_mono_font(size), fill=fill)
+
+
+def _mono_font(size: int):
     key = (size, "mono")
     font = _FONTS.get(key)
     if font is None:
@@ -1669,7 +1825,17 @@ def _draw_mono(draw, text: str, origin: tuple[int, int], size: int, fill) -> Non
         except (OSError, ImportError, ValueError):
             font = _font(size, "regular")
         _FONTS[key] = font
-    draw.text(origin, text, font=font, fill=fill)
+    return font
+
+
+def _fit_mono(text: str, width: int, size: int) -> str:
+    """Shorten a code row with an ellipsis so it never runs past its box."""
+    font = _mono_font(size)
+    if font.getlength(text) <= width:
+        return text
+    while text and font.getlength(text + "…") > width:
+        text = text[:-1]
+    return text.rstrip(", ") + "…"
 
 
 def _centered(draw, text: str, box, size: int, weight: str, fill) -> None:
@@ -1777,6 +1943,9 @@ def dispatch_key(window, key: str) -> None:
         return
     if key == "d":
         window.toggle_move_ids()
+        return
+    if key in ("l", "L"):
+        toggle_library()
         return
     if window._worker_running:
         return
@@ -1945,6 +2114,8 @@ class DrawnWindow:
             return
         if event != cv2.EVENT_LBUTTONDOWN:
             return
+        if library_click(x, y):
+            return
         if self._grab_bar(x, y):
             return
         for action, (x0, y0, x1, y1) in self._player_boxes:
@@ -2066,8 +2237,8 @@ class DrawnWindow:
         cv2.setMouseCallback(title, self._on_mouse)
         self._wheel_monitor = install_wheel_monitor()
         print(
-            "Disco Moo is open. Click Task 0, Task 1, or Task 2, or press 0, 1, or 2. "
-            "S scans. Esc closes.",
+            "Disco Moo is open. Click Task 0, Task 1, or Bonus, or press 0, 1, or 2. "
+            "S scans. L opens the Move Library. Esc closes.",
             flush=True,
         )
         from reachy_lego.audio import bind_speaker_from_motion, play_task_music, stop_task_music, tick_music
