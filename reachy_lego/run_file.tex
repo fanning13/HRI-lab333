@@ -1,0 +1,826 @@
+\documentclass[conference,12pt,letterpaper]{IEEEtran}
+
+\usepackage[margin=1in]{geometry}
+\usepackage{array,tabularx}
+\usepackage{graphicx,xcolor,float}
+\usepackage{cite,balance}
+\usepackage[hidelinks]{hyperref}
+
+% Final Project Report
+% INFO 5356-030: Introduction to Human-Robot Interaction
+% Fall 2026
+
+\renewcommand{\thesection}{\arabic{section}}
+
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\renewcommand{\arraystretch}{1.25}
+
+\newcommand{\fillin}[1]{
+    \textcolor{gray}{\textit{[#1]}}
+}
+
+\newcommand{\figureplaceholder}[1]{
+    \fbox{
+        \parbox[c][1.1in][c]{0.92\linewidth}{
+            \centering\fillin{#1}
+        }
+    }
+}
+
+\urlstyle{same}
+\raggedbottom
+
+% ==================================================
+% PART 1: PROJECT TITLE, AUTHORS, AND AFFILIATIONS
+% ==================================================
+
+\title{
+    Disco Moo: From Blocks to Behaviors\\
+    \large Teaching Computational Thinking with Reachy Mini\\
+    Final Project Report\\
+    INFO 5356: Introduction to Human-Robot Interaction
+}
+
+\author{
+    \IEEEauthorblockN{Elliot Zhang}
+    \IEEEauthorblockA{
+        Connective Media\\
+        Cornell Tech\\
+        qz432@cornell.edu
+    }
+    \and
+    \IEEEauthorblockN{Jaclyn Pham}
+    \IEEEauthorblockA{
+        Connective Media\\
+        Cornell Tech\\
+        cqp4@cornell.edu
+    }
+    \and
+    \IEEEauthorblockN{Yifan (Fanning) Luo}
+    \IEEEauthorblockA{
+        Connective Media\\
+        Cornell Tech\\
+        yl4389@cornell.edu
+    }
+    \and
+    \IEEEauthorblockN{Jiaxin (Aurora) Shen}
+    \IEEEauthorblockA{
+        Connective Media\\
+        Cornell Tech\\
+        js3996@cornell.edu
+    }
+}
+
+\begin{document}
+\maketitle
+
+% ==================================================
+% PART 2: ABSTRACT
+% ==================================================
+
+\begin{abstract}
+
+Disco Moo is an interactive educational robotic game 
+designed to introduce middle school students to 
+computational thinking through tangible programming 
+and dance reconstruction. Students observe a dance 
+performed by Reachy Mini and reconstruct its movement 
+sequence by assembling physical coding blocks. 
+We adopted a hybrid control architecture organized 
+around a finite-state machine to support reliable 
+visual recognition, predictable motion execution, 
+and iterative interaction. Using images captured 
+by Reachy Mini's onboard camera, the system detects 
+ArUco markers on the assembled coding blocks, 
+determines their top-to-bottom order, and sequentially 
+executes the corresponding predefined dance movements. 
+Students compare the reconstructed dance with the 
+original demonstration and revise their programs 
+when necessary. We evaluated the game with six 
+participants using the Robotic Social Attributes 
+Scale (RoSAS) and two game-specific self-report 
+questions measuring perceived programming 
+understanding and programming confidence. 
+Participants rated the robot's competence 
+($M=4.63$) and warmth ($M=3.72$) higher than 
+discomfort ($M=1.39$) on a seven-point scale. 
+Perceived programming understanding ($M=3.50$) 
+and programming confidence ($M=3.33$) were 
+slightly above the midpoint of a five-point scale. 
+These preliminary findings highlight the potential 
+of combining tangible programming with embodied 
+robot interaction to create an interactive and 
+low-discomfort educational experience, while 
+indicating the need for further investigation 
+of learning outcomes.
+
+\end{abstract}
+
+% ==================================================
+% PART 3: INTRODUCTION
+% ==================================================
+
+\section{Introduction}
+
+Computational thinking involves breaking complex 
+problems into smaller components, organizing 
+instructions into meaningful sequences, and 
+identifying and correcting errors. However, 
+introducing these concepts through text-based 
+programming can require students to learn unfamiliar 
+syntax before understanding the relationship between 
+instructions and their outcomes. Tangible programming 
+offers an alternative by representing computational 
+instructions through physical objects that students 
+can directly manipulate. Prior research on embodied 
+computational thinking and tangible robotic 
+programming has explored how physical actions and 
+robot behavior can support the development of 
+computational thinking skills
+~\cite{sinha2023,misirli2023}.
+
+To explore this approach, we developed Disco Moo, 
+a collaborative educational robotic game designed 
+for groups of three to four middle school students. 
+Inspired by Scratch's block-based programming 
+interface and the sequential structure of dance 
+choreography, the game translates programming 
+instructions into physical, interlocking coding 
+blocks. We designed Reachy Mini as a playful 
+cow character within a farm-themed environment 
+called CODE Farmland, as shown in Fig.~\ref{fig:robot}. 
+The character design aims to make the robot 
+approachable and encourage students to engage 
+with programming through play rather than 
+conventional instruction.
+
+\begin{figure}[H]
+    \centering
+    \figureplaceholder{
+        Insert a photograph of the final 
+        cow-themed Reachy Mini.
+    }
+
+    % Replace the placeholder above with:
+    % \includegraphics[width=\linewidth]{disco_moo.jpg}
+
+    \caption{
+        Disco Moo, a cow-themed Reachy Mini 
+        designed for tangible programming and 
+        dance reconstruction in the CODE 
+        Farmland environment.
+    }
+    \label{fig:robot}
+\end{figure}
+
+The primary objective of the game is to reconstruct 
+a dance sequence demonstrated by Reachy Mini. 
+Students first observe the robot's dance, identify 
+its individual movements, and collaboratively 
+assemble the corresponding coding blocks. Each 
+block represents a predefined robot movement 
+and includes a human-readable coding command 
+printed on its back. Reachy recognizes the 
+assembled blocks and performs their corresponding 
+movements in top-to-bottom order. Students then 
+compare the reconstructed dance with the original 
+demonstration to identify discrepancies and revise 
+their physical programs. Through this process, 
+the game aims to introduce decomposition, 
+sequencing, repetition, and debugging.
+
+We adopted a hybrid control architecture organized 
+around a finite-state machine that combines 
+camera-based perception, discrete decision-making, 
+and sequential execution of predefined movements. 
+Reachy Mini's onboard camera captures images of 
+the assembled coding blocks, while OpenCV detects 
+their ArUco markers and determines their vertical 
+order. The system maps the recognized marker IDs 
+to movement commands and executes them through 
+the Reachy Mini SDK. This architecture is well 
+suited to the game because it provides predictable 
+and repeatable robot behavior while allowing 
+students to modify the movement sequence through 
+physical interaction. Reachy communicates primarily 
+through embodied movements, including head, body, 
+and antenna motions, supported by a visual 
+interface that displays programming information.
+
+We conducted an exploratory user study with six 
+participants. During gameplay, participants 
+observed Reachy's dance, assembled physical coding 
+blocks, and evaluated the robot's execution of 
+their programs. Following gameplay, participants 
+completed a survey consisting of the 18-item 
+Robotic Social Attributes Scale 
+(RoSAS)~\cite{carpinella2017}, which measures 
+perceived warmth, competence, and discomfort 
+using a seven-point Likert scale. The survey 
+also included two game-specific questions using 
+a five-point Likert scale to assess perceived 
+programming understanding and confidence in 
+controlling robot behavior through code. These 
+measures examine participants' social perceptions 
+of the robot and their self-reported learning 
+experiences rather than objectively measured 
+improvements in programming ability.
+
+Prior research on tangible robotic programming 
+has examined the development of computational 
+thinking through physical interaction
+~\cite{sinha2023,misirli2023}, while studies of 
+educational child--robot interaction have 
+investigated children's acceptance of social 
+robots and their engagement in recurring 
+educational activities
+~\cite{dejong2024,ligthart2024}. Building on 
+these research directions, we investigate how 
+students perceive the educational and social 
+aspects of an interaction that combines tangible 
+programming with embodied robot behavior.
+
+We address the following exploratory research 
+questions:
+
+\begin{itemize}
+
+    \item \textbf{RQ1:} How do participants 
+    perceive their programming understanding 
+    and confidence in controlling robot behavior 
+    through code following a tangible dance 
+    reconstruction activity?
+
+    \item \textbf{RQ2:} How do participants 
+    perceive Reachy Mini in terms of warmth, 
+    competence, and discomfort following 
+    the interaction?
+
+\end{itemize}
+
+% ==================================================
+% PART 4: BACKGROUND
+% To be completed by team members.
+% ==================================================
+
+\section{Background}
+
+\subsection{Literature Search and Synthesis}
+
+\fillin{
+List the literature search keywords and synthesize 
+at least three relevant papers published within 
+the last 3--5 years in leading robotics or HRI 
+conferences and journals.
+}
+
+\subsection{Tangible Programming and Embodied 
+Computational Thinking}
+
+\fillin{
+Synthesize relevant research on tangible 
+programming, embodied learning, and computational 
+thinking. Identify a research gap and explain 
+how Disco Moo addresses it.
+}
+
+\subsection{Social Robots and Educational Interaction}
+
+\fillin{
+Synthesize relevant research on educational 
+child--robot interaction, social robot perception, 
+and student engagement. Identify a research gap 
+and explain how Disco Moo differs from prior work.
+}
+
+% ==================================================
+% PART 5: METHOD
+% To be completed by team members.
+% ==================================================
+
+\section{Method}
+
+\subsection{Project Overview}
+
+\fillin{
+Describe the educational game, its inspiration, 
+the robot's objective, the participants' objectives, 
+and the conditions for successful or unsuccessful 
+dance reconstruction.
+}
+
+\subsection{Learning Objectives}
+
+\fillin{
+Explain the intended learning outcomes, including 
+decomposition, sequencing, repetition, and debugging. 
+Justify their suitability for middle school students 
+and describe how students can apply these concepts 
+after gameplay.
+}
+
+\subsection{Game Design and Assumptions}
+
+\fillin{
+Describe the initial positions of the robot and 
+participants, available sensor data, the use of 
+sensor data in robot decision-making, environmental 
+assumptions, and expected participant and robot 
+behaviors.
+}
+
+\subsection{Game Mechanics}
+
+\subsubsection{Setting}
+
+\fillin{
+Describe the CODE Farmland environment and explain 
+how the physical setting supports immersion and 
+student engagement.
+}
+
+\begin{figure}[H]
+    \centering
+    \figureplaceholder{
+        Insert a photograph or diagram 
+        of the final game setting.
+    }
+    \caption{
+        \fillin{Describe the robot, coding blocks, 
+        display, and participant positions.}
+    }
+    \label{fig:setting}
+\end{figure}
+
+\subsubsection{Components}
+
+\fillin{
+Describe the physical and digital game components, 
+including Reachy Mini, coding blocks, ArUco markers, 
+printed coding commands, the display, and other 
+environmental elements.
+}
+
+\subsubsection{Core Actions}
+
+\fillin{
+Describe the dance demonstration, observation, 
+block assembly, scanning, motion execution, 
+comparison, and debugging process.
+}
+
+\subsubsection{Player Challenges}
+
+\fillin{
+Explain the challenges involved in identifying 
+individual movements, remembering their order, 
+reconstructing sequences, and correcting errors.
+}
+
+\subsubsection{Game Rules}
+
+\fillin{
+Describe the permitted player actions, scanning 
+requirements, robot capabilities, limitations, 
+and conditions for completing the game.
+}
+
+\subsubsection{Role of the Robot}
+
+\fillin{
+Explain Reachy's role as a dance performer, 
+program executor, and interactive learning partner. 
+Describe how the robot interacts with up to 
+four participants.
+}
+
+\subsubsection{Student--Robot Interaction}
+
+\fillin{
+Describe how students interact with Reachy through 
+physical blocks and how the robot communicates 
+through movement, visual feedback, sound, or 
+other implemented modalities.
+}
+
+% --------------------------------------------------
+% 5.5 Robot Control Architecture
+% --------------------------------------------------
+
+\subsection{Robot Control Architecture}
+
+\subsubsection{Architecture Design}
+
+\fillin{
+Define, describe, and justify the hybrid control 
+architecture and finite-state machine. Explain 
+the system inputs, outputs, control components, 
+and feedback loops.
+}
+
+\subsubsection{Implementation Details}
+
+\fillin{
+Describe the implemented software, including 
+camera input, OpenCV ArUco detection, marker 
+identification, spatial ordering, command mapping, 
+motion execution, and the Reachy Mini SDK. 
+Describe the final interface and feedback logic.
+}
+
+\subsubsection{Level of Autonomy}
+
+\fillin{
+Identify autonomous system components and 
+distinguish them from participant-triggered 
+actions, facilitator interventions, or any 
+Wizard-of-Oz control.
+}
+
+\subsubsection{Architecture Diagram}
+
+\fillin{
+Explain how sensor inputs are processed into 
+robot actions and motor commands.
+}
+
+\begin{figure}[H]
+    \centering
+    \figureplaceholder{
+        Insert the final robot control 
+        architecture diagram.
+    }
+    \caption{
+        \fillin{Describe the sensor input, 
+        processing components, control logic, 
+        robot actions, and motor outputs.}
+    }
+    \label{fig:architecture}
+\end{figure}
+
+% --------------------------------------------------
+% 5.6 Robot Design and Prototyping
+% --------------------------------------------------
+
+\subsection{Robot Design and Prototyping}
+
+\subsubsection{Robot Design and Form}
+
+\fillin{
+Describe the cow-themed robot embodiment, 
+its design inspiration, and at least three 
+design or prototyping methods. Explain how 
+the design supports participant engagement.
+}
+
+\subsubsection{Fabrication and Materials}
+
+\fillin{
+Describe the materials, fabrication tools, 
+design iterations, and construction methods 
+used for the robot costume, interlocking 
+coding blocks, and CODE Farmland sign. 
+Explain the rationale behind these choices.
+}
+
+\begin{figure}[H]
+    \centering
+    \figureplaceholder{
+        Insert photographs of sketches, 
+        prototypes, and fabrication processes.
+    }
+    \caption{
+        \fillin{Describe the design iterations 
+        and fabrication process.}
+    }
+    \label{fig:prototyping}
+\end{figure}
+
+% ==================================================
+% PART 6: USER STUDY EVALUATION
+% To be completed by team members.
+% ==================================================
+
+\section{User Study Evaluation}
+
+\subsection{Procedure}
+
+\fillin{
+Describe the actual user study procedure in 
+numbered steps, including participant introduction, 
+game instructions, gameplay, post-study surveys, 
+and each team member's responsibilities.
+}
+
+\subsection{Game Testbed}
+
+\fillin{
+Describe the actual study environment, equipment, 
+physical setup, robot initialization, camera 
+calibration, connectivity checks, and relevant 
+control parameters.
+}
+
+\subsection{Evaluation: Study Design}
+
+\fillin{
+Describe the exploratory study with six 
+participants and explain how the study addresses 
+RQ1 and RQ2. Identify the measured outcomes, 
+participant characteristics, and any study 
+conditions or variables that were actually used.
+}
+
+\subsection{Evaluation: Measures}
+
+\fillin{
+Describe the 18-item RoSAS questionnaire, its 
+three dimensions (warmth, competence, and 
+discomfort), and its seven-point Likert scale. 
+Describe the two game-specific self-report 
+questions using a five-point Likert scale. 
+Report any additional pre-study assessments 
+if administered.
+}
+
+% Actual game-specific survey questions:
+%
+% Q1: The robot's dance moves helped me understand 
+% how programming works.
+%
+% Q2: I feel confident that I could use code to 
+% make a robot move the way I want.
+
+\subsection{Data Analysis}
+
+\fillin{
+Describe the collected survey data, descriptive 
+statistics, scoring procedures, and treatment 
+of missing responses. Explain how the analysis 
+addresses both research questions.
+}
+
+% Data summary for the team:
+%
+% Participants: N = 6
+% Total possible responses: 120
+% Valid responses: 118
+% Missing responses: 2
+% P1: Strange
+% P3: Reliable
+%
+% Compute each participant's dimension score 
+% using available responses, then calculate 
+% the group mean and sample standard deviation.
+% No missing values were imputed.
+
+% ==================================================
+% PART 7: RESULTS
+% To be completed by team members.
+% ==================================================
+
+\section{Results}
+
+\subsection{Robot Perception}
+
+\fillin{
+Report the descriptive statistics of the RoSAS 
+survey, including the highest and lowest rated 
+attributes and the average scores of warmth, 
+competence, and discomfort.
+}
+
+% RoSAS dimension results (7-point scale):
+%
+% Competence: M = 4.63, SD = 0.87
+% Warmth: M = 3.72, SD = 0.96
+% Discomfort: M = 1.39, SD = 0.41
+%
+% Highest-rated attributes:
+% Interactive: M = 6.50
+% Happy: M = 6.33
+% Responsive: M = 5.50
+%
+% Lowest-rated attributes:
+% Aggressive: M = 1.00
+% Awful: M = 1.00
+% Dangerous: M = 1.17
+% Scary: M = 1.17
+
+\subsection{Self-reported Learning Experience}
+
+\fillin{
+Report the results of the two game-specific 
+questions, including mean scores, standard 
+deviations, and response distributions. 
+Interpret the results as perceived learning 
+experiences rather than objectively measured 
+improvements in programming ability.
+}
+
+% Game-specific results (5-point scale):
+%
+% Q1: Perceived programming understanding
+% Responses: 3, 4, 4, 3, 3, 4
+% M = 3.50, SD = 0.55
+% Agree: 3/6 (50.0%)
+% Neutral: 3/6 (50.0%)
+%
+% Q2: Programming confidence
+% Responses: 4, 4, 4, 4, 3, 1
+% M = 3.33, SD = 1.21
+% Agree: 4/6 (66.7%)
+% Neutral: 1/6 (16.7%)
+% Strongly disagree: 1/6 (16.7%)
+
+\subsection{Gameplay Observations}
+
+\fillin{
+Report relevant student behaviors, collaboration, 
+debugging strategies, and system performance 
+observations if these were documented during 
+the study.
+}
+
+\begin{figure}[H]
+    \centering
+    \figureplaceholder{
+        Insert a graph of the average 
+        self-report measures.
+    }
+    \caption{
+        \fillin{Describe the survey results, 
+        sample size, and scoring scales.}
+    }
+    \label{fig:results}
+\end{figure}
+
+% ==================================================
+% PART 8: CONCLUSION
+% To be completed by team members.
+% ==================================================
+
+\section{Conclusion}
+
+\subsection{Key Findings and Unexpected Results}
+
+\fillin{
+Summarize the main findings and discuss unexpected 
+results, including differences between perceived 
+robot interactivity and self-reported programming 
+confidence.
+}
+
+\subsection{Limitations}
+
+\fillin{
+Discuss the small sample size, missing survey 
+responses, study duration, technical limitations, 
+and the use of subjective self-report measures. 
+Explain the limitations of drawing conclusions 
+about actual learning improvements.
+}
+
+\subsection{Future Work and Lessons Learned}
+
+\fillin{
+Explain what the team would do differently, 
+propose future improvements, and discuss lessons 
+learned for educational human-robot interaction.
+}
+
+% ==================================================
+% PART 9: TEAM MEMBER CONTRIBUTIONS
+% To be completed by all team members.
+% ==================================================
+
+\section{Team Member Contributions}
+
+\subsection{Technical Contributions}
+
+\begin{itemize}
+
+    \item \textbf{Elliot Zhang:}
+    \fillin{Technical and design contributions.}
+
+    \item \textbf{Jaclyn Pham:}
+    \fillin{Technical and design contributions.}
+
+    \item \textbf{Yifan (Fanning) Luo:}
+    \fillin{Technical and design contributions.}
+
+    \item \textbf{Jiaxin (Aurora) Shen:}
+    \fillin{Technical and design contributions.}
+
+\end{itemize}
+
+\subsection{Writing Contributions}
+
+\begin{itemize}
+
+    \item \textbf{Elliot Zhang:}
+    Project title, abstract, introduction, 
+    survey data transcription, and preliminary 
+    descriptive analysis.
+
+    \item \textbf{Jaclyn Pham:}
+    \fillin{Report sections.}
+
+    \item \textbf{Yifan (Fanning) Luo:}
+    \fillin{Report sections.}
+
+    \item \textbf{Jiaxin (Aurora) Shen:}
+    \fillin{Report sections.}
+
+\end{itemize}
+
+% ==================================================
+% PART 10: GITHUB CODE SUBMISSION
+% ==================================================
+
+\section{GitHub Code Submission}
+
+The project repository is available at:
+
+\url{https://github.com/fanning13/HRI-lab333/tree/main/reachy_lego}
+
+\fillin{
+Confirm that the final public repository includes 
+the source code, installation instructions, 
+execution instructions, de-identified study data, 
+robot outputs, fabrication files, and other 
+relevant project materials.
+}
+
+% ==================================================
+% PART 11: VIDEO DEMONSTRATION
+% ==================================================
+
+\section{Video Demonstration}
+
+\fillin{
+Insert an instructor-accessible Google Drive 
+link to the final video demonstration.
+}
+
+% ==================================================
+% REFERENCES
+% ==================================================
+
+\balance
+
+\begin{thebibliography}{00}
+
+\bibitem{sinha2023}
+R.~Sinha, H.~Swanson, J.~Clarke-Midura, 
+J.~F. Shumway, V.~R. Lee, and S.~Chandrasekharan,
+``From embodied doing to computational thinking 
+in kindergarten: A punctuated motor control model,''
+in \textit{Proc. ACM Symposium on Learning, 
+Design and Technology}, 2023.
+doi: 10.1145/3594781.3594794.
+
+\bibitem{misirli2023}
+A.~Misirli and V.~Komis,
+``Computational thinking in early childhood 
+education: The impact of programming a tangible 
+robot on developing debugging knowledge,''
+\textit{Early Childhood Research Quarterly},
+vol.~65, pp.~139--158, 2023.
+doi: 10.1016/j.ecresq.2023.05.014.
+
+\bibitem{dejong2024}
+C.~De Jong, J.~Peter, R.~K\"uhne, and A.~Barco,
+``Children's acceptance of a domestic social robot: 
+How it evolves over time,''
+\textit{ACM Transactions on Human-Robot Interaction},
+vol.~13, no.~2, art.~17, 2024.
+doi: 10.1145/3638066.
+
+\bibitem{ligthart2024}
+M.~E.~U. Ligthart, S.~M. De Droog, M.~Bossema,
+L.~Elloumi, M.~de Haas, M.~H.~J. Smakman,
+K.~V. Hindriks, and S.~Ben Allouch,
+``Back to school---Sustaining recurring child-robot 
+educational interactions after a long break,''
+in \textit{Proc. ACM/IEEE International Conference 
+on Human-Robot Interaction},
+2024, pp.~433--442.
+doi: 10.1145/3610977.3635001.
+
+\bibitem{carpinella2017}
+C.~M. Carpinella, A.~B. Wyman, M.~A. Perez, 
+and S.~J. Stroessner,
+``The Robotic Social Attributes Scale (RoSAS): 
+Development and validation,''
+in \textit{Proc. ACM/IEEE International Conference 
+on Human-Robot Interaction},
+2017, pp.~254--262.
+doi: 10.1145/2909824.3020208.
+
+% Add additional recent robotics/HRI references here.
+% Add references for software and other project resources.
+
+\end{thebibliography}
+
+\end{document}
