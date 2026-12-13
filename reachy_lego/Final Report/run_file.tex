@@ -1,0 +1,300 @@
+\documentclass[conference,12pt,letterpaper]{IEEEtran}
+\usepackage[margin=1in]{geometry}
+\ifXeTeX
+  \DeclareFontFamily{TU}{ptm}{}
+  \DeclareFontShape{TU}{ptm}{m}{n}{<->"[lmroman10-regular]:mapping=tex-text;"}{}
+  \DeclareFontShape{TU}{ptm}{m}{it}{<->"[lmroman10-italic]:mapping=tex-text;"}{}
+  \DeclareFontShape{TU}{ptm}{m}{sc}{<->ssub * ptm/m/n}{}
+  \DeclareFontShape{TU}{ptm}{b}{n}{<->"[lmroman10-bold]:mapping=tex-text;"}{}
+  \DeclareFontShape{TU}{ptm}{bx}{n}{<->ssub * ptm/b/n}{}
+  \DeclareFontShape{TU}{ptm}{bx}{it}{<->ssub * ptm/m/it}{}
+  \DeclareFontFamily{TU}{pcr}{}
+  \DeclareFontShape{TU}{pcr}{m}{n}{<->"[lmmono10-regular]:mapping=tex-text;"}{}
+  \DeclareFontShape{OT1}{cmr}{m}{n}{%
+    <-5.5> cmr5 <5.5-6.5> cmr6 <6.5-7.5> cmr7
+    <7.5-8.5> cmr8 <8.5-9.5> cmr9 <9.5-> cmr10}{}
+\fi
+\usepackage{array,tabularx,booktabs}
+\usepackage{graphicx,xcolor,float}
+\usepackage{tikz}
+\usepackage[hidelinks]{hyperref}
+\renewcommand{\thesection}{\arabic{section}}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\urlstyle{same}
+\raggedbottom
+\definecolor{ink}{HTML}{203C49}
+\definecolor{mint}{HTML}{E2F2EC}
+\definecolor{warm}{HTML}{F8E8C8}
+% REVIEW: Search for CHECK and \verify before submission.
+\newcommand{\verify}[1]{\textcolor{gray}{\rule{1.05cm}{0.3pt}}}
+\newcommand{\authorcell}[3]{\begin{minipage}[t]{.225\textwidth}\centering
+\small\textbf{#1}\\\verify{#2}\\Cornell Tech\\\footnotesize #3@cornell.edu
+\end{minipage}}
+\title{Disco Moo: Teaching Reachy Mini to Dance with Code Blocks\\
+\large Final Project Report\\
+INFO 5356: Introduction to Human-Robot Interaction}
+\author{\IEEEauthorblockN{%
+\authorcell{Elliot Zhang}{department}{qz432}\hspace{.015\textwidth}%
+\authorcell{Jaclyn Pham}{department and preferred name}{cqp4}\hspace{.015\textwidth}%
+\authorcell{Yifan Luo}{department}{yl4389}\hspace{.015\textwidth}%
+\authorcell{Jiaxin Shen}{department}{js3996}}}
+\begin{document}
+\maketitle
+
+% REVIEW CHUNK 1: Abstract, Introduction, and Background.
+\begin{abstract}
+Disco Moo is a collaborative programming game in which middle school students stack physical commands to recreate a dance performed by a cow-themed Reachy Mini. A state-based controller reads ArUco markers from camera frames and maps them to fixed movements so students can predict how a change to their stack will affect the dance. Moo performs the detected sequence to music while the display highlights the current command and identifies mismatches. Six post-game questionnaires used the Robotic Social Attributes Scale (RoSAS) to measure warmth, competence and discomfort, and two custom items to assess perceived programming understanding and confidence. Interactive was the highest-rated attribute (\(M=6.50/7\)), while confidence ranged from 1 to 4 out of 5. The spread in confidence points to the value of assessing what students can do with a program alongside how they perceive the robot.
+\end{abstract}
+
+\section{Introduction}
+In Disco Moo, students become dance teachers for a robot. We start with two blocks. Moo performs the top block first, then the second. We swap them and ask what will happen. This gives the group a way to see how changing the order changes what a program does. The challenge reverses the problem. Students watch a dance, reconstruct it with blocks and debug it together.
+
+We took the stacking metaphor from Scratch~\cite{scratch} and built the cow character around Reachy Mini's rounded head, circular eyes and moving antennas (Fig.~\ref{fig:moo}). Moo acts out the program with head and antenna movements and music. A facilitator introduces the game, and a shared display shows which command is running. The controller tracks which task is active, how many demonstrations remain and where a scanned program first differs from the target. This lets us use the same scanner and motion library for practice and the challenge. The final script specifies a laptop webcam for scanning. In that configuration, Reachy provides movement and audio output while the game uses no onboard camera or microphone input.
+% CHECK: Confirm which camera actually ran at the event.
+
+\begin{figure}[!ht]
+\centering
+\begin{tikzpicture}[x=.78cm,y=.75cm,draw=ink,text=ink,font=\footnotesize]
+\draw[rounded corners=7pt,fill=black!4] (-1.05,0) rectangle (1.05,1.40);
+\fill[ink] (-.66,.63) ellipse (.19 and .29) (.51,.35) ellipse (.27 and .15) (.86,1.06) circle (.13);
+\foreach \side in {-1,1}{
+  \draw[very thick] ({.62*\side},2.22)--({.84*\side},3.02);
+  \draw[fill=warm] ({.63*\side},2.23)--({.86*\side},2.66)--({.98*\side},2.23)--cycle;
+  \draw[fill=red!15] ({1.17*\side},1.94) ellipse (.33 and .23);}
+\draw[rounded corners=7pt,fill=white] (-1.16,1.37) rectangle (1.16,2.40);
+\draw[very thick] (-.5,1.89)--(.5,1.89);
+\foreach \side in {-1,1}{\fill[ink] ({.5*\side},1.89) circle (.24);}
+\draw[fill=yellow!65] (-.1,1.32)--(.1,1.32)--(.22,.88)--(-.22,.88)--cycle;
+\draw (.81,2.9)--(1.63,2.9) node[right]{Moving antennas};
+\draw (1.49,1.94)--(1.63,1.94) node[right]{Cow ears};
+\draw (.21,1.02)--(1.63,1.02) node[right]{Bell};
+\draw (1.05,.35)--(1.63,.35) node[right]{Removable coat};
+\end{tikzpicture}
+\caption{Disco Moo's embodiment, drawn from an event photograph. The coat wraps the base and leaves the head free to move.}
+\label{fig:moo}
+\end{figure}
+
+Figures~\ref{fig:moo-station} and~\ref{fig:moo-blocks} show the assembled robot at the game station and alongside the physical coding blocks.
+
+\begin{figure}[!ht]
+\centering
+\includegraphics[width=.90\columnwidth]{disco-moo-photo-1.jpg}
+\caption{Disco Moo at the game station beside the shared display and laptop.}
+\label{fig:moo-station}
+\end{figure}
+
+\begin{figure}[!ht]
+\centering
+\includegraphics[width=.90\columnwidth]{disco-moo-photo-2.jpg}
+\caption{Front view of Disco Moo's cow costume, with the physical coding blocks arranged around Reachy Mini.}
+\label{fig:moo-blocks}
+\end{figure}
+
+At the K--12 showcase, the game protocol paired guided practice with a five-move reconstruction task. Students received feedback from Moo's replay and the display, and we collected a short questionnaire after play.
+
+\textbf{RQ1 (exploratory).} How do groups use the stack, robot replay and on-screen feedback to locate and correct sequencing errors?
+
+\textbf{RQ2 (exploratory).} How do students describe Moo's social attributes and their own programming understanding and confidence immediately after the game?
+
+\section{Background}
+Search terms included \emph{tangible programming}, \emph{educational robotics}, \emph{debugging}, and \emph{child--robot interaction}. We focused on recent work in HRI and related education venues.
+
+\subsection{Debugging a Tangible Program}
+Misirli and Komis~\cite{misirli} studied 526 preschoolers programming a tangible robot. Children had more difficulty debugging what a program did than how it was put together. Wang et al.~\cite{wang} found that a robot's social cues helped children sustain self-corrections during a handwriting task. For group programming, we wanted to see how children could connect a robot's reaction to the specific instruction they needed to change. Moo's antenna droop draws attention to the mismatch, and the display points to the position. Students can change that physical command and run the program again.
+
+\subsection{Social Impressions in a Short Encounter}
+Ligthart et al.~\cite{ligthart} found that social personalization helped sustain children's relationship with a math tutoring robot across a nine-month break. De Jong et al.~\cite{jong} found that acceptance of a home robot declined, with the sharpest drop after two to four weeks. Both studies examined repeated encounters. Our showcase offered a brief first encounter in which students programmed the robot themselves. We studied immediate impressions and asked separately whether students thought the dance helped them understand programming and whether they felt able to control a robot with code.
+
+% REVIEW CHUNK 2: Game design, control architecture, and fabrication.
+\section{Method}
+\subsection{Project Overview}
+Our first design had students take turns solving Scratch-inspired challenges. A mistake sent a student to the back of the line. Teachers on our panel emphasized progressive challenges, constructive hints and ways to involve the whole group. We changed the format so the same team could discuss a mistake and try again. Moo's job is to demonstrate a routine and then faithfully perform the group's version. Players complete the challenge by matching all five moves in order before the session ends.
+
+\subsection{Learning Objectives}
+We designed for middle school students with mixed coding experience. Students predict execution order, explore repetition by stacking a second copy of a command and debug by comparing the dance they intended with the one Moo performs. Stacking gives beginners a way to reason about order before reading syntax and gives experienced students a way to explain a correction. Afterward, students could trace a short Scratch script, predict its output and test what happens when two commands swap positions. The final challenge focuses on sequencing. Practice allows students to repeat moves with duplicate blocks.
+
+\subsection{Game Design and Assumptions}
+Moo faces the group from the back of a table. Players share a monitor, a set of blocks and a clear space to assemble a program (Fig.~\ref{fig:setting}). The group agrees on an order and holds the stack upright so each marker is visible. The controller uses marker position and identity to decide which actions to play. Players keep their hands clear of the moving robot.
+
+\begin{figure}[!ht]
+\centering
+\begin{tikzpicture}[font=\footnotesize,draw=ink,text=ink,x=.93cm,y=.88cm]
+\draw[rounded corners,fill=black!3] (-3.33,0) rectangle (3.33,2.12);
+\draw[fill=mint] (-3.1,1.13) rectangle (-.85,1.88) node[midway]{Monitor};
+\draw[fill=warm] (.07,1.5) circle (.46) node{Moo};
+\draw[fill=mint] (.94,1.13) rectangle (3.09,1.88) node[midway]{Laptop};
+\fill (2.01,1.13) circle (.055);
+\draw[dashed] (2.01,1.13)--(1.34,.13) (2.01,1.13)--(2.68,.13);
+\node at (2.01,.43){Stack};
+\foreach \i in {0,...,9}{\draw[fill=warm] ({-3.05+.35*\i},.21) rectangle ++(.27,.29);}
+\node at (-1.43,.75){Ten blocks};
+\node at (0,-.38){Students facing the table};
+\end{tikzpicture}
+\caption{Tabletop layout. The camera reads the stack, and the monitor gives the group a shared view of the current move.}
+\label{fig:setting}
+\end{figure}
+
+\subsection{Game Mechanics}
+The CODE Farmland station uses ten interlocking blocks for five moves. Each move has two blocks, with different ArUco IDs that map to the same action. The labels connect move names and descriptions to code examples. In practice, players can build any sequence and watch the screen highlight each step as Moo dances from the top block down.
+
+For the challenge, Moo performs Grid Snap, Ear to Shoulder, Pendulum, Rectangle and Peekaboo. The display numbers the steps without naming the moves. Players distinguish the movements, agree on an order and scan their stack. The protocol allows three showings in total, including the initial demonstration. A replay starting at the first mismatch also uses one showing. Players can scan as often as time allows.
+
+A mismatch leaves the challenge open. Moo performs the accepted stack, briefly droops its antennas and lets the display show where the sequences differ. The group can revise and scan again. If time runs out, the group ends with an unfinished routine. The facilitator can start the closing dance for any group.
+
+\subsection{Robot Control Architecture}
+\textit{Architecture design.} A state-based, event-driven controller lets us reuse the same scanner across different tasks (Fig.~\ref{fig:system}). Practice executes the recognized stack. The challenge also compares the ordered actions with a fixed target. Each move follows an authored trajectory. Players close the interaction loop by watching the output and changing the next stack.
+
+\textit{Implementation.} The Python application takes a camera frame when the facilitator presses Scan. OpenCV~\cite{opencv} detects ArUco tags using \texttt{DICT\_6X6\_250} and sorts their centers vertically. The registry maps each detected ID to a predefined action. The controller rejects empty scans and unknown IDs before moving. It highlights accepted commands during playback, and the Reachy Mini SDK~\cite{reachy} sends motion clips and joint targets to Reachy's daemon. The code examples are display strings. The logger records time, task, hint style, recognized sequence, target, event and match status.
+
+\textit{Autonomy.} The facilitator introduces the game and triggers scans, target demonstrations and the finale. Once a scan starts, the application detects and orders tags, selects feedback, logs the outcome and sends movement commands automatically.
+
+\begin{figure}[!ht]
+\centering
+\begin{tikzpicture}[font=\footnotesize,node distance=3.5mm,
+box/.style={draw=ink,rounded corners,align=center,minimum height=6mm,text width=6.1cm,fill=mint},
+arr/.style={->,draw=ink}]
+\node[box,fill=warm] (input) {Camera frame of stack + scan trigger};
+\node[box,anchor=north] (tags) at ([yshift=-3.5mm]input.south) {OpenCV tag detection and top-to-bottom ordering};
+\node[box,anchor=north] (state) at ([yshift=-3.5mm]tags.south) {Action lookup and task state\\Validate scan, compare target, select feedback};
+\node[box,anchor=north] (motors) at ([yshift=-3.5mm]state.south) {SDK $\rightarrow$ Reachy daemon $\rightarrow$ head and antenna motors\\Display, music and CSV log};
+\draw[arr] (input)--(tags); \draw[arr] (tags)--(state); \draw[arr] (state)--(motors);
+\end{tikzpicture}
+\caption{Control flow from the detected stack to the robot's motors and feedback. Players use the outputs to revise their next stack.}
+\label{fig:system}
+\end{figure}
+
+\subsection{Robot Design and Prototyping}
+We sketched jester and cow characters, storyboarded the interaction and tried paper markers before assembling the physical stack. The cow concept gave the dance a reason to exist while preserving Reachy's expressive movement. In midpoint testing, the scanner read six paper markers in order and the screen highlighted each command during playback. We printed four socket sizes from 14.00 to 14.03\,mm to compare how easily the blocks joined and separated.
+
+\textit{Fabrication.} We used white yarn and dark spots on a soft backing to make a removable coat for the base. The soft wrap leaves clearance for head movement. The rigid 3D-printed blocks have studs and sockets to hold the sequence together and echo Reachy's glasses-like face. Printed paper tags provide a high-contrast input to the camera. We laser-cut and engraved the flat wooden CODE Farmland sign to identify the station.
+
+% REVIEW CHUNK 3: Procedure, measures, and survey results.
+\section{User Study Evaluation}
+\subsection{Procedure}
+The final script allotted about five minutes per group and targeted groups of four to five. Students played as a group and answered the questionnaire individually.
+% CHECK: Add actual number of groups, sizes and age/grade range if recorded.
+\begin{enumerate}
+\item \textbf{Introduction.} Moo opens with a short dance. We introduce the students as dance teachers and explain the blocks and camera.
+\item \textbf{Guided practice.} We scan one block, then two, then reverse their order. Students try a stack and follow the highlighted commands.
+\item \textbf{Dance challenge.} The group watches the target, discusses the sequence and scans its program. The facilitator asks students to compare the replay with the target and revise where needed.
+\item \textbf{Closing and survey.} We recap how order affects the program and trigger the closing dance. Students rate Moo and answer two programming items on paper.
+\end{enumerate}
+\textit{Event responsibilities.} \verify{Who set up, operated, facilitated, and distributed or collected surveys?}
+
+\subsection{Game Testbed}
+The station used a tabletop Reachy Mini, interlocking blocks, a laptop with camera input, a shared monitor and music playback. The setup procedure was to lay out the blocks face up, check that the markers in an upright stack fit in the camera view, verify the robot connection and test motion and sound. The controller starts in practice with no target comparison. Entering the challenge sets the target and replay allowance. The operator can select a hint style. The fixed marker dictionary calls for framing and lighting checks without model training.
+
+\subsection{Study Design}
+We report the showcase as an exploratory field evaluation. For RQ1, the relevant unit is the group. Outcomes include the first mismatch position, whether the group corrected it on a subsequent valid scan and whether it eventually matched the target. Practice and challenge always followed the same script order and served different purposes. The original proposal planned to vary hint style by group and compare correction rates. The software supports a specific, encouraging hint and a neutral mismatch notice. The available event records do not identify which groups received each hint. For RQ2, the outcomes were individual post-game ratings.
+% CHECK: Confirm which feedback styles ran, how groups were assigned, and group sizes if available.
+
+\subsection{Measures}
+The paper form used 18 Robotic Social Attributes Scale items on a 1 (\emph{not at all}) to 7 (\emph{very much so}) scale~\cite{rosas}. The items describe warmth, competence and discomfort. The form asked students to rate two additional statements from 1 (\emph{strongly disagree}) to 5 (\emph{strongly agree}).
+\begin{enumerate}
+\item The robot's dance moves helped me understand how programming works.
+\item I feel confident that I could use code to make a robot move the way I want.
+\end{enumerate}
+The first statement measures perceived understanding, and the second measures confidence in applying code to robot motion. The available forms were post-game only.
+% CHECK: Add separate course-wide pre/post robot-perception measures and results if collected and available.
+
+\subsection{Data Analysis}
+We transcribed six two-page questionnaires. We treated blank, double-marked and unclear cells as missing. Item statistics use all readable responses. For each RoSAS dimension, we averaged its six items within each respondent with complete data on that dimension, then calculated the mean and sample standard deviation across respondents. The sample size therefore differs by dimension.
+% Transcription checks: p. 7 Reliable is blank and the Scary/Capable marks
+% are ambiguous. P. 8 Organic has two marks. P. 9 Feeling and p. 11 Strange
+% are blank. Clear replacements for visibly erased marks on p. 5 were retained. We summarized both custom items using the mean, sample standard deviation, range and response counts.
+
+The software records failed scans separately from recognized programs that differ from the target. The available local CSV contains 21 events, including 20 practice playbacks and one Bonus mismatch. It has no Task~1 rows, so we could not calculate correction or completion rates for the five-move challenge.
+
+\section{Results}
+\subsection{Robot Perception}
+Competence had the highest mean (\(M=4.43\), \(SD=0.81\), \(n=5\)), followed by warmth (\(M=3.38\), \(SD=1.00\), \(n=4\)) and discomfort (\(M=1.54\), \(SD=0.44\), \(n=4\)). The complete-response samples vary by dimension, so we treat these differences as descriptive. \emph{Interactive} received the highest item mean (\(6.50/7\)), followed by \emph{Happy} (\(6.33/7\)). All six respondents gave \emph{Aggressive} and \emph{Awful} a 1, tying for the lowest means. Tables~\ref{tab:scales} and~\ref{tab:items} give the scores.
+
+\begin{table}[!ht]
+\centering\small
+\caption{Post-game self-reports. \(n\) is the number of scored responses.}
+\label{tab:scales}
+\begin{tabularx}{\columnwidth}{Yrrrr}
+\toprule
+Measure & Scale & \(n\) & \(M\) & \(SD\) \\
+\midrule
+Warmth & 1--7 & 4 & 3.38 & 1.00 \\
+Competence & 1--7 & 5 & 4.43 & 0.81 \\
+Discomfort & 1--7 & 4 & 1.54 & 0.44 \\
+Perceived understanding & 1--5 & 6 & 3.50 & 0.55 \\
+Programming confidence & 1--5 & 6 & 3.33 & 1.21 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{table}[!ht]
+\centering\small
+\caption{Means for the 18 RoSAS descriptors on the 1--7 scale.}
+\label{tab:items}
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{lrr@{\hspace{8pt}}lrr}
+\toprule
+Item & \(n\) & \(M\) & Item & \(n\) & \(M\) \\
+\midrule
+Dangerous & 6 & 1.17 & Awful & 6 & 1.00 \\
+Awkward & 6 & 1.83 & Competent & 6 & 4.00 \\
+Aggressive & 6 & 1.00 & Social & 6 & 4.33 \\
+Feeling & 5 & 2.40 & Responsive & 6 & 5.50 \\
+Strange & 5 & 2.40 & Scary & 5 & 1.20 \\
+Knowledgeable & 6 & 4.17 & Capable & 5 & 4.40 \\
+Reliable & 5 & 2.60 & Emotional & 6 & 3.00 \\
+Happy & 6 & 6.33 & Interactive & 6 & 6.50 \\
+Compassionate & 6 & 3.83 & Organic & 5 & 2.20 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Programming Self-Reports and Gameplay}
+Three respondents agreed that the dance helped them understand programming, and three selected neutral (\(M=3.50/5\)). Four agreed that they could make a robot move as intended with code, one selected neutral, and one strongly disagreed (\(M=3.33/5\), range 1--4). These responses describe perceived understanding and confidence at the end of play.
+
+An event photograph shows a stack in the camera view while the screen highlights a command in the running program. This shows the connection between the physical input and the visible execution trace. We lack group-level revision and match records, so RQ1 remains open.
+% CHECK: Add specific examples of revisions and any group-level metrics supported by event records.
+
+% REVIEW CHUNK 4: Conclusion, credits, and submission links.
+\section{Conclusion}
+We were surprised by the spread in programming confidence given how consistently students rated Moo as interactive. Seeing a command play out in front of them may have made the interaction easy to follow. The responses suggest that feeling able to program the robot is a separate outcome worth measuring directly.
+
+Six post-game forms from a short showcase capture initial impressions. We had no baseline in the available surveys, and the dance challenge draws on memory for similar moves. A mismatch can also come from a hidden marker. In a follow-up, we would give each student a brief sequencing exercise before and after the game. We would ask them to predict the effect of swapping two commands and explain the correction before running the program. We would also save each group's intended sequence, detected sequence and executed sequence alongside the hint style. That would help us see which problems students solved and which came from the scanner.
+
+\section{Team Member Contributions}
+% CHECK: Fill these from actual work. The proposal listed planned roles only.
+\begin{table}[!ht]
+\centering\small
+\caption{Individual technical and writing contributions.}
+\begin{tabularx}{\columnwidth}{@{}lYY@{}}
+\toprule
+Member & Technical / design work & Report sections \\
+\midrule
+Elliot Zhang & \verify{technical contribution} & \verify{writing contribution} \\
+Jaclyn Pham & \verify{technical contribution} & \verify{writing contribution} \\
+Yifan Luo & \verify{technical contribution} & \verify{writing contribution} \\
+Jiaxin Shen & \verify{technical contribution} & \verify{writing contribution} \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{GitHub Code Submission}
+The public repository contains the controller, move registry, setup and run instructions, tag sheets and laser-cut design files~\cite{repo}. The \href{https://github.com/fanning13/HRI-lab333/tree/main/reachy_lego}{Disco Moo package} includes the setup instructions and gameplay controls.
+% CHECK: Include repo paths for the de-identified survey CSV, robot outputs and block CAD where available.
+
+\section{Video Demonstration}
+\href{https://drive.google.com/file/d/1j8oaMvrk4mEH7AgF8EvGadoL28-C9zln/view?usp=sharing}{Disco Moo demonstration at the K--12 showcase.}
+% CHECK: Verify successful scan-to-motion playback, a timestamp and grader access.
+
+\begin{thebibliography}{00}
+\bibitem{scratch} MIT Scratch Team, \emph{Scratch}. \url{https://scratch.mit.edu/}.
+\bibitem{misirli} A. Misirli and V. Komis, \textquotedblleft Computational thinking in early childhood education: The impact of programming a tangible robot on developing debugging knowledge,\textquotedblright{} \emph{Early Childhood Research Quarterly}, vol. 65, pp. 139--158, 2023. \href{https://doi.org/10.1016/j.ecresq.2023.05.014}{doi: 10.1016/j.ecresq.2023.05.014}.
+\bibitem{wang} C. Wang, D. Tozadore, B. Bruno, and P. Dillenbourg, \textquotedblleft The child-robot relational norm intervention to promote correct handwriting posture for children,\textquotedblright{} in \emph{Proc. ACM/IEEE HRI}, pp. 351--360, 2025. \href{https://doi.org/10.1109/HRI61500.2025.10974144}{doi: 10.1109/HRI61500.2025.10974144}.
+\bibitem{ligthart} M. E. U. Ligthart et al., \textquotedblleft Back to school---Sustaining recurring child-robot educational interactions after a long break,\textquotedblright{} in \emph{Proc. ACM/IEEE HRI}, pp. 433--442, 2024. \href{https://doi.org/10.1145/3610977.3635001}{doi: 10.1145/3610977.3635001}.
+\bibitem{jong} C. de Jong, J. Peter, R. K\"uhne, and A. Barco, \textquotedblleft Children's acceptance of a domestic social robot: How it evolves over time,\textquotedblright{} \emph{ACM Trans. Human-Robot Interaction}, vol. 13, no. 2, 2024. \href{https://doi.org/10.1145/3638066}{doi: 10.1145/3638066}.
+\bibitem{rosas} C. M. Carpinella, A. B. Wyman, M. A. Perez, and S. J. Stroessner, \textquotedblleft The Robotic Social Attributes Scale (RoSAS): Development and validation,\textquotedblright{} in \emph{Proc. ACM/IEEE HRI}, pp. 254--262, 2017. \href{https://doi.org/10.1145/2909824.3020208}{doi: 10.1145/2909824.3020208}.
+\bibitem{opencv} OpenCV, \emph{OpenCV computer vision library}. \url{https://opencv.org/}.
+\bibitem{reachy} Pollen Robotics, \emph{Reachy Mini SDK}. \url{https://github.com/pollen-robotics/reachy_mini}.
+\bibitem{repo} Disco Moo team, \emph{Disco Moo source code}. \url{https://github.com/fanning13/HRI-lab333}.
+\end{thebibliography}
+\end{document}
+
